@@ -1,108 +1,64 @@
-# IDS/IPS Evasion & Snort Signature Detection — Detection Engineering Lab
+# IDS/IPS Evasion & Snort Signature Detection — Detection Engineering Workbench
 
-CEH Module 12 (Evading IDS, Firewalls, and Honeypots) — Advanced Standalone Lab.
+CEH Module 12 (Evading IDS, Firewalls, and Honeypots) — Interactive Detection Engineering Lab.
 
-> **Concepts:** Signature-based detection, Network-based IDS (NIDS), Obfuscation, Packet Fragmentation, Preprocessor Normalization, Stream Reassembly.
+> **Concepts:** Multi-Layer Chained Evasion, Fixed-Point Preprocessor Normalization, Snort 3 Inspectors (`stream_ip`, `stream_tcp`, `http_inspect`), PCRE Detection, Coverage & False-Positive Precision Matrices, Packet Fragmentation, and SYN Rate Filtering.
 
 ---
 
-## What's in here
+## What Makes This Workbench Different
+
+Traditional IDS labs only test one static obfuscation at a time against black-box rules. This workbench provides a full detection-engineering workflow in one browser console:
+
+1. **Multi-Layer Chained Evasions (14 Techniques)**: Stack up to 5 transforms in sequence (e.g., `SQLi Inline Comments -> Double URL Encoding -> IP/TCP Fragmentation`) to mirror real red-team payloads.
+2. **Fixed-Point Multi-Pass Preprocessor & Stage-by-Stage Trace**: Inspect every normalization pass (`stream_reassembly`, `http_inspect`, `sql_normalizer`, `shell_deobfuscator`, `pcre_wildcard`), toggle individual Snort 3 inspectors on/off to expose misconfiguration blind spots, and switch between highlighted text and wire hex dumps.
+3. **Live Coverage Matrix + Benign False-Positive Corpus**: Run all 7 attack presets × 14 evasion techniques (98 tests) plus a 5-sample benign traffic corpus in one click to measure Naive Bypass Rate, Tuned Catch Rate, Active Blind Spots, and False Positive Rate.
+4. **Interactive Stream Fragmentation & SYN Rate-Filter Lab**: Visualize MTU-sized out-of-order IP/TCP fragments vs. `stream_ip` reassembly, and compare noisy single-SYN alerts (`flags:S`) against Snort 3 `detection_filter` windows across `-T4`, `-T3`, and `-T1` scan speeds.
+5. **Snort 3 & PCRE Rule Workbench**: Author literal + PCRE regex rules, import raw Snort/Suricata `alert` rule lines directly, and export synchronized `tuned.rules` + `snort.lua` bundles.
+
+---
+
+## Architecture
 
 ```
-ids_evasion_lab/
-├── README.md                      <- you are here
-├── docker-compose.yml              <- 1-click 3-tier container lab (Victim + Snort 3 Sensor)
-├── requirements.txt                <- scapy and requests for network scripts
-├── engine/
-│   ├── signature_engine.py         <- 3-stage evaluation engine (Baseline -> Evasion -> Remediation)
-│   ├── preprocessors.py            <- Snort/Suricata preprocessors (http_inspect, stream_ip, etc.)
-│   └── server.py                   <- Zero-dependency REST API + static web console
+.
+├── server.ts                  <- Express REST API + static workbench server (port 3000)
+├── src/
+│   ├── preprocessors.ts       <- Multi-pass fixed-point Snort 3 inspector pipeline
+│   └── signatureEngine.ts     <- Signature/PCRE engine, 14 evasions, matrix & network simulators
 ├── frontend/
-│   └── index.html                  <- 3-column detection engineering web dashboard
-├── snort_rules/
-│   ├── custom.rules                <- Legacy rule export
-│   ├── naive.rules                 <- Baseline rules vulnerable to syntactic evasion
-│   ├── tuned.rules                 <- Hardened rules with rate filters & normalized buffers
-│   └── snort.lua                   <- Snort 3 inspector configuration (http_inspect, stream_ip)
-├── scripts/
-│   ├── evasion_cli_demo.py         <- 3-stage CLI walkthrough with full detection metrics
-│   ├── evasion_test_matrix.py      <- Live network attack suite (Kali -> Target)
-│   ├── attack_syn_scan.py          <- Scapy: fires SYN packets to trip port-scan threshold
-│   ├── attack_icmp_oversized.py    <- Scapy: sends oversized ICMP Echo Request (>64 bytes)
-│   ├── attack_cleartext_strings.py <- Scapy: sends raw TCP payload with sensitive string
-│   └── evasion_fragmentation.py    <- Scapy: fragments malicious payload across IP packets
-└── docs/
-    ├── LAB_SETUP.md                <- Real VM topology & Snort/Suricata installation guide
-    └── DELIVERABLES.md             <- CEH Module 12 submission checklist & evaluation matrix
-```
-
----
-
-## The 3-Stage Detection Engineering Lifecycle
-
-This lab directly addresses the CEH requirement:
-> *"Tune IDS rules with preprocessors (HTTP inspect, stream reassembly) to decode obfuscated payloads before evaluation."*
-
-```mermaid
-flowchart LR
-    A[1. Attack Baseline<br/>Plaintext Malicious Payload] -->|Sent as-is| B[Naive Rule Engine]
-    B -->|MATCH| C1[🛡️ BLOCKED]
-
-    D[2. Evasion Attempt<br/>Obfuscated / Fragmented Payload] -->|Bypasses raw string match| B
-    B -->|MISSED| C2[⚠️ BYPASS SUCCESSFUL]
-
-    D -->|Passed through Tuned IDS| E[Preprocessor Pipeline<br/>http_inspect / stream_reassembly]
-    E -->|Normalizes to Canonical Form| F[Tuned Rule Engine]
-    F -->|RE-DETECTED| C3[✅ REMEDIATED & CAUGHT]
+│   └── index.html             <- 5-view Detection Engineering Workbench UI
+├── snort_rules/               <- Reference Snort 3 naive/tuned rules & snort.lua
+├── logs/                      <- Persistent test history & custom rules store
+└── docker-compose.yml         <- Optional containerized Victim + Snort 3 sensor topology
 ```
 
 ---
 
 ## Quick Start
 
-### 1. Interactive 3-Stage Web Console
 ```bash
-python engine/server.py --port 8090
-```
-Open **`http://localhost:8090/`** in your browser.
-* Run any preset payload or custom attack.
-* Instantly view the 3-column breakdown: **Raw Attack vs. Naive IDS vs. Preprocessor Tuned IDS**.
-* Inspect the decoded canonical payload produced by `http_inspect` and `stream_reassembly`.
-
----
-
-### 2. Automated Terminal Walkthrough
-```bash
-python scripts/evasion_cli_demo.py
-```
-Dispatches all 63 test variations and prints detection rate metrics showing the evasion bypass rate against naive signatures and the remediation success rate after preprocessor normalization.
-
----
-
-### 3. Live Network Lab (Ubuntu VM or Docker)
-
-#### Option A: Docker Compose
-```bash
-docker compose up -d
+npm install
+npm run dev
 ```
 
-#### Option B: Real Network Test from Kali Linux
-```bash
-python3 scripts/evasion_test_matrix.py --target <TARGET_IP> --port 80
-```
+Open **`http://localhost:3000/`**.
 
----
+### REST API Endpoints
 
-## Evasion Techniques & Preprocessor Remediation Mapping
-
-| Evasion Technique | Naive Rule Vulnerability | Preprocessor Remediation |
+| Method | Endpoint | Purpose |
 | :--- | :--- | :--- |
-| **HTTP Percent Encoding** (`%2f%65%74%63...`) | Raw string `content:"/etc/passwd"` misses hex bytes | `http_inspect` recursive percent decoding |
-| **Double URL Encoding** (`%252f...`) | Escapes single-pass web decoders | `http_inspect` multi-pass normalization |
-| **Unicode Homoglyphs** (Cyrillic `а`, Greek `ο`) | Character set spoofing | `http_inspect` ASCII canonicalization |
-| **Non-Standard Whitespace** (`%0a`, `%0c`, `\t`) | Keyword boundary obfuscation | `http_inspect` whitespace collapsing |
-| **Packet Fragmentation** (IP & TCP) | Split payload across packet boundaries | `stream_ip` & `stream_tcp` reassembly |
-| **SQL Inline Comments** (`UN/**/ION`) | Breaks token concatenation | `sql_normalizer` comment stripper |
-| **Scientific Numerics** (`1e0=1e0`) | Tautology variation | `sql_normalizer` numeric reducer |
-| **Shell Variable Concat** (`cat$u /etc/passwd`) | Shell interpreter trick | `shell_deobfuscator` variable resolver |
-| **Base64 Pipe Execution** (`echo ... \| sh`) | Encoded execution payload | `shell_deobfuscator` base64 decoder |
+| `GET` | `/` | Detection Engineering Workbench UI |
+| `GET` | `/api/rules` | List active built-in and custom rules with hit counts |
+| `GET` | `/api/rules/export` | Export active rules in Snort 3 syntax + `snort.lua` |
+| `POST` | `/api/rules/export-bundle` | Export `tuned.rules` + `snort.lua` synced with inspector toggles |
+| `POST` | `/api/rules/add` | Create custom content / PCRE / anomaly rule |
+| `POST` | `/api/rules/import` | Parse & import raw Snort/Suricata rule lines |
+| `POST` | `/api/rules/delete` | Delete a custom rule by `sid` |
+| `GET` | `/api/techniques` | List all 14 evasion techniques + MITRE ATT&CK mapping |
+| `GET` | `/api/presets` | List attack presets and benign precision corpus |
+| `POST` | `/api/test` | Run single or chained evasion test with trace & inspector config |
+| `POST` | `/api/matrix` | Run full 98-cell coverage matrix + benign false-positive check |
+| `POST` | `/api/simulate/fragments` | Simulate IP/TCP fragmentation & stream reassembly |
+| `POST` | `/api/simulate/syn-scan` | Simulate TCP SYN scan rate vs. `detection_filter` |
+| `GET` | `/api/log?limit=60` | Retrieve recent audit history |

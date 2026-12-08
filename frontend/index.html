@@ -3,370 +3,1546 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>IDS/IPS Evasion & Snort Signature Detection Lab</title>
+<title>IDS/IPS Evasion &amp; Snort Signature Detection Lab</title>
+<meta name="description" content="CEH Module 12 standalone detection engineering workbench for chained evasion testing, Snort 3 preprocessor inspection, coverage matrices, and rule authoring."/>
+<meta property="og:title" content="IDS/IPS Evasion &amp; Snort Signature Detection Lab"/>
+<meta property="og:description" content="CEH Module 12 standalone detection engineering workbench for chained evasion testing, Snort 3 preprocessor inspection, coverage matrices, and rule authoring."/>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"/>
 <style>
   :root {
-    --bg: #0b1220; --panel: #111a2e; --panel-2: #0e1626; --border: #1f2c47;
-    --text: #e6ecf5; --muted: #8893a8; --accent: #4f8cff; --accent-2: #7aa5ff;
-    --danger: #ef5b5b; --ok: #39c48f; --warn: #e2a63a;
-    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    --canvas: #f8f7fc;
+    --surface: #ffffff;
+    --surface-alt: #f4f1fa;
+    --surface-hover: #efeafd;
+    --border: #e5e0f2;
+    --border-strong: #d4cce8;
+    --text: #181529;
+    --text-secondary: #3b3454;
+    --muted: #655d80;
+    --accent: #7c3aed;
+    --accent-hover: #6d28d9;
+    --accent-text: #6d28d9;
+    --accent-soft: #f2ecff;
+    --ok: #16a34a;
+    --ok-text: #15803d;
+    --ok-soft: #ecfdf5;
+    --warn: #d97706;
+    --warn-text: #b45309;
+    --warn-soft: #fffbeb;
+    --danger: #dc2626;
+    --danger-text: #b91c1c;
+    --danger-soft: #fef2f2;
+    --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --radius-sm: 6px;
+    --radius-md: 8px;
+    --radius-lg: 10px;
   }
+
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); }
-  header { padding: 20px 28px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
-  header h1 { font-size: 17px; margin: 0; }
-  header p { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
-  .badge { font-size: 11px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
-  main { max-width: 1280px; margin: 0 auto; padding: 24px 28px 60px; display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 20px; }
-  @media (max-width: 920px) { main { grid-template-columns: 1fr; } }
-  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
-  .panel h2 { font-size: 13px; margin: 0; padding: 12px 16px; border-bottom: 1px solid var(--border); color: var(--accent-2); display: flex; align-items: center; justify-content: space-between; }
-  .panel .body { padding: 16px; }
-  label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); display: block; margin-bottom: 6px; }
-  textarea, select, input { width: 100%; background: var(--panel-2); border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 9px 10px; font-size: 13px; font-family: inherit; }
-  textarea { font-family: "Consolas", monospace; font-size: 12.5px; resize: vertical; }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
-  .field { margin-top: 12px; }
-  button { cursor: pointer; border: none; border-radius: 8px; padding: 10px 16px; font-size: 13px; font-weight: 600; }
-  .btn-primary { background: var(--accent); color: white; width: 100%; margin-top: 14px; }
-  .btn-primary:hover { background: var(--accent-2); }
-  .btn-ghost { background: transparent; border: 1px solid var(--border); color: var(--text); font-size: 11px; padding: 6px 10px; }
-  .btn-danger-link { background: none; border: none; color: var(--danger); font-size: 11px; cursor: pointer; }
-  select#preset { width: auto; font-size: 11.5px; padding: 6px 8px; }
-  .desc { font-size: 11.5px; color: var(--muted); font-style: italic; margin-top: 8px; }
-  .verdict { border-radius: 8px; padding: 12px 14px; font-size: 13px; font-weight: 600; margin-top: 14px; display: none; }
-  .verdict.bypass { background: rgba(239,91,91,.12); color: var(--danger); border: 1px solid rgba(239,91,91,.35); }
-  .verdict.blocked { background: rgba(57,196,143,.12); color: var(--ok); border: 1px solid rgba(57,196,143,.35); }
-  .verdict.benign { background: rgba(79,140,255,.1); color: var(--accent-2); border: 1px solid rgba(79,140,255,.3); }
-  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
-  .compare .box { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-size: 11.5px; }
-  .compare .box .title { font-size: 10px; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
-  .mono { font-family: "Consolas", monospace; }
-  .payload-box { margin-top: 10px; background: #050a14; border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-family: "Consolas", monospace; font-size: 11.5px; word-break: break-all; color: #cdd8ee; }
-  .rule-list { max-height: 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
-  .rule { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; }
-  .rule .top { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-  .pill { font-size: 9.5px; text-transform: uppercase; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
-  .pill.critical { color: var(--danger); border-color: rgba(239,91,91,.4); }
-  .pill.high { color: var(--warn); border-color: rgba(226,166,58,.4); }
-  .pill.custom { color: var(--accent-2); border-color: rgba(79,140,255,.4); }
-  .rule .msg { font-size: 12.5px; font-weight: 600; margin-top: 5px; }
-  .rule .content { font-size: 11px; color: var(--muted); font-family: "Consolas", monospace; margin-top: 2px; }
-  table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
-  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
-  th { color: var(--muted); text-transform: uppercase; font-size: 10px; }
-  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 16px; }
-  .card { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px; cursor: pointer; }
-  .card:hover { border-color: var(--accent); }
-  .card .name { font-size: 12px; font-weight: 600; margin-bottom: 4px; }
-  .card .cdesc { font-size: 11px; color: var(--muted); line-height: 1.35; }
-  .toast { position: fixed; bottom: 20px; right: 20px; background: var(--panel); border: 1px solid var(--border); padding: 10px 16px; border-radius: 8px; font-size: 12.5px; opacity: 0; transform: translateY(10px); transition: all .25s; }
+  html, body { height: 100%; margin: 0; background: var(--canvas); color: var(--text); font-family: var(--font-sans); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; letter-spacing: 0.01em; }
+
+  .num, .mono, table td, table th { font-variant-numeric: tabular-nums; }
+  .mono { font-family: var(--font-mono); }
+
+  /* Workspace Shell */
+  .app-shell { display: grid; grid-template-columns: 248px 1fr; min-height: 100vh; }
+  @media (max-width: 1024px) {
+    .app-shell { grid-template-columns: 1fr; }
+    .sidebar { border-right: none; border-bottom: 1px solid var(--border); padding: 14px 20px; }
+    .nav-list { flex-direction: row; overflow-x: auto; gap: 6px; }
+    .sidebar-foot { display: none; }
+  }
+
+  /* Sidebar */
+  .sidebar { background: var(--surface); border-right: 1px solid var(--border); padding: 20px 16px; display: flex; flex-direction: column; gap: 24px; }
+  .brand { font-size: 16px; font-weight: 700; color: var(--text); letter-spacing: -0.02em; padding: 2px 10px; white-space: nowrap; }
+  .nav-list { display: flex; flex-direction: column; gap: 4px; }
+  .nav-btn {
+    display: flex; align-items: center; justify-content: space-between; width: 100%;
+    background: transparent; border: none; color: var(--muted); font-family: var(--font-sans);
+    font-size: 13.5px; font-weight: 500; padding: 9px 10px; border-radius: var(--radius-sm);
+    cursor: pointer; text-align: left; white-space: nowrap; transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1), color 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .nav-btn:hover { background: var(--surface-hover); color: var(--text); }
+  .nav-btn.active { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+  .nav-btn:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px;
+  }
+  .nav-count { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+  .nav-btn.active .nav-count { color: var(--accent-text); }
+
+  .sidebar-section { padding: 14px 10px 0; border-top: 1px solid var(--border); }
+  .sidebar-section-title { font-size: 12px; font-weight: 600; color: var(--text-secondary); margin: 0 0 10px; }
+  .inspector-toggle { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; cursor: pointer; font-size: 12.5px; color: var(--text-secondary); }
+  .inspector-toggle input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--accent); cursor: pointer; margin: 0; }
+  .inspector-hint { font-size: 11.5px; color: var(--muted); margin: 8px 0 0; line-height: 1.45; }
+
+  /* Main Area & Top Bar */
+  .main-wrap { display: flex; flex-direction: column; min-width: 0; }
+  .topbar {
+    height: 60px; padding: 0 28px; border-bottom: 1px solid var(--border); background: var(--surface);
+    display: flex; align-items: center; justify-content: space-between; gap: 24px;
+    position: sticky; top: 0; z-index: 20;
+  }
+  .breadcrumb { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .breadcrumb strong { color: var(--text); font-weight: 600; }
+  .topbar-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+
+  .content { padding: 24px 28px 56px; max-width: 1320px; width: 100%; }
+  .view { display: none; }
+  .view.active { display: block; }
+
+  /* Typography & Sections */
+  .page-head { margin-bottom: 20px; display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
+  .page-title { font-size: 22px; font-weight: 700; margin: 0; letter-spacing: -0.02em; text-wrap: balance; }
+  .page-sub { margin: 4px 0 0; font-size: 13.5px; color: var(--muted); max-width: 68ch; }
+
+  /* Flat Single-Elevation Panels */
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+  .panel-head { padding: 14px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .panel-title { font-size: 14px; font-weight: 600; margin: 0; color: var(--text); }
+  .panel-body { padding: 20px; }
+
+  .grid-console { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 20px; align-items: start; }
+  .grid-two { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+  .grid-three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  @media (max-width: 1120px) { .grid-console, .grid-two, .grid-three { grid-template-columns: 1fr; } }
+
+  /* Form Controls */
+  label.field-label { display: block; font-size: 12.5px; font-weight: 500; color: var(--text-secondary); margin-bottom: 6px; }
+  input[type="text"], input[type="number"], select, textarea {
+    width: 100%; background: var(--surface); border: 1px solid var(--border-strong); color: var(--text);
+    border-radius: var(--radius-sm); padding: 9px 12px; font-size: 13.5px; font-family: var(--font-sans);
+    transition: border-color 150ms ease;
+  }
+  textarea { font-family: var(--font-mono); font-size: 12.5px; resize: vertical; line-height: 1.5; }
+  input:hover, select:hover, textarea:hover { border-color: #a78bfa; }
+  .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+  .field-group { margin-top: 14px; }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    border-radius: var(--radius-sm); font-family: var(--font-sans); font-size: 13px; font-weight: 600;
+    padding: 8px 16px; min-height: 38px; cursor: pointer; white-space: nowrap; flex-shrink: 0;
+    transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1), border-color 150ms ease, color 150ms ease;
+  }
+  .btn-primary { background: var(--accent); color: #ffffff; border: 1px solid transparent; }
+  .btn-primary:hover { background: var(--accent-hover); }
+  .btn-secondary { background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); }
+  .btn-secondary:hover { background: var(--surface-hover); border-color: #c4b5fd; }
+  .btn-sm { padding: 6px 12px; min-height: 32px; font-size: 12.5px; }
+  .btn-danger-text { background: transparent; border: none; color: var(--danger-text); font-size: 12.5px; font-weight: 500; padding: 4px 6px; cursor: pointer; }
+  .btn-danger-text:hover { text-decoration: underline; }
+  .btn-link { background: transparent; border: none; color: var(--accent-text); font-size: 12.5px; font-weight: 500; padding: 4px 6px; cursor: pointer; }
+  .btn-link:hover { text-decoration: underline; }
+
+  /* Segmented Controls */
+  .segmented { display: inline-flex; align-items: center; gap: 2px; padding: 3px; background: var(--surface-alt); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+  .segmented button {
+    background: transparent; border: none; color: var(--muted); font-family: var(--font-sans);
+    font-size: 12.5px; font-weight: 500; padding: 5px 11px; border-radius: 4px; cursor: pointer; white-space: nowrap;
+  }
+  .segmented button:hover { color: var(--text); }
+  .segmented button.active { background: var(--surface); color: var(--accent-text); font-weight: 600; box-shadow: 0 1px 2px rgba(24, 21, 41, 0.06); }
+
+  /* Evasion Chain Builder */
+  .chain-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; min-height: 34px; }
+  .chain-item {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
+    background: var(--surface-alt); border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    font-size: 12.5px; color: var(--text);
+  }
+  .chain-item button {
+    background: transparent; border: none; color: var(--muted); cursor: pointer; padding: 0 2px;
+    font-size: 14px; line-height: 1;
+  }
+  .chain-item button:hover { color: var(--danger-text); }
+  .chain-arrow { color: var(--muted); font-size: 12px; }
+
+  /* KPI Strip (flat, hairline divided, no nested cards) */
+  .kpi-strip { display: grid; grid-template-columns: repeat(5, 1fr); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); margin-bottom: 20px; overflow: hidden; }
+  @media (max-width: 960px) { .kpi-strip { grid-template-columns: repeat(2, 1fr); } }
+  .kpi-cell { padding: 16px 20px; border-right: 1px solid var(--border); }
+  .kpi-cell:last-child { border-right: none; }
+  .kpi-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .kpi-value { font-size: 24px; font-weight: 700; font-family: var(--font-mono); letter-spacing: -0.02em; color: var(--text); }
+  .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+  /* Verdict Banner & 3-Stage Comparison */
+  .verdict-bar { padding: 12px 16px; border-radius: var(--radius-md); font-size: 13.5px; font-weight: 600; margin-bottom: 16px; border: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .verdict-bar.ok { background: var(--ok-soft); border-color: rgba(22, 163, 74, 0.28); color: var(--ok-text); }
+  .verdict-bar.danger { background: var(--danger-soft); border-color: rgba(220, 38, 38, 0.28); color: var(--danger-text); }
+  .verdict-bar.warn { background: var(--warn-soft); border-color: rgba(217, 119, 6, 0.28); color: var(--warn-text); }
+  .verdict-bar.info { background: var(--accent-soft); border-color: rgba(124, 58, 237, 0.28); color: var(--accent-text); }
+
+  .stage-grid { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; margin-bottom: 18px; }
+  @media (max-width: 780px) { .stage-grid { grid-template-columns: 1fr; } }
+  .stage-col { padding: 14px 16px; border-right: 1px solid var(--border); background: var(--surface-alt); }
+  .stage-col:last-child { border-right: none; }
+  .stage-heading { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+  .stage-status { font-family: var(--font-mono); font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+  .status-ok { color: var(--ok-text); }
+  .status-danger { color: var(--danger-text); }
+  .status-warn { color: var(--warn-text); }
+  .status-muted { color: var(--muted); }
+
+  .match-item { font-size: 12.5px; padding-top: 8px; margin-top: 8px; border-top: 1px solid var(--border); }
+  .match-item:first-child { border-top: none; margin-top: 0; padding-top: 0; }
+  .match-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+  /* Code / Wire Payload Buffers */
+  .code-block {
+    background: var(--canvas); border: 1px solid var(--border); border-radius: var(--radius-sm);
+    padding: 12px 14px; font-family: var(--font-mono); font-size: 12.5px; color: var(--text-secondary);
+    word-break: break-all; white-space: pre-wrap; line-height: 1.55; max-height: 220px; overflow-y: auto;
+  }
+  .code-block mark { background: #fee2e2; color: #991b1b; padding: 1px 3px; border-radius: 3px; font-weight: 600; }
+  .code-block.ok-highlight mark { background: #dcfce7; color: #14532d; }
+
+  /* Pipeline Trace Timeline */
+  .trace-list { border-top: 1px solid var(--border); margin-top: 14px; }
+  .trace-row { padding: 12px 0; border-bottom: 1px solid var(--border); display: grid; grid-template-columns: 165px 1fr; gap: 14px; align-items: start; }
+  @media (max-width: 680px) { .trace-row { grid-template-columns: 1fr; gap: 6px; } }
+  .trace-stage { font-family: var(--font-mono); font-size: 12px; color: var(--accent-text); font-weight: 600; }
+  .trace-action { font-size: 12.5px; color: var(--text); margin-bottom: 6px; }
+
+  /* Coverage Heatmap Table */
+  .matrix-wrap { overflow-x: auto; }
+  table.data-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  table.data-table th { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); color: var(--muted); font-weight: 600; white-space: nowrap; }
+  table.data-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  table.data-table tbody tr:hover { background: var(--surface-hover); }
+
+  .matrix-cell-btn {
+    width: 100%; min-width: 74px; padding: 7px 6px; border-radius: 5px; border: 1px solid transparent;
+    font-family: var(--font-mono); font-size: 11.5px; font-weight: 600; cursor: pointer; text-align: center;
+    transition: transform 120ms ease, border-color 120ms ease;
+  }
+  .matrix-cell-btn:hover { transform: translateY(-1px); border-color: var(--accent); }
+  .cell-remediated { background: var(--ok-soft); color: var(--ok-text); border-color: rgba(22, 163, 74, 0.2); }
+  .cell-bypassed { background: var(--danger-soft); color: var(--danger-text); border-color: rgba(220, 38, 38, 0.2); }
+  .cell-detected { background: var(--warn-soft); color: var(--warn-text); border-color: rgba(217, 119, 6, 0.2); }
+  .cell-benign { background: var(--surface-alt); color: var(--muted); }
+
+  /* Rule List (flat hairline rows, zero pill sandwiches) */
+  .rule-row { padding: 14px 0; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+  .rule-row:last-child { border-bottom: none; }
+  .rule-title { font-size: 13.5px; font-weight: 600; color: var(--text); margin-bottom: 3px; }
+  .rule-meta { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .rule-pattern { font-family: var(--font-mono); font-size: 12px; color: var(--text-secondary); margin-top: 6px; }
+  .sev-critical { color: var(--danger-text); font-weight: 600; }
+  .sev-high { color: var(--warn-text); font-weight: 600; }
+  .sev-medium { color: var(--accent-text); font-weight: 500; }
+  .sev-low { color: var(--muted); }
+
+  /* Blind Spot Advisory Rows */
+  .advisory-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .advisory-row:last-child { border-bottom: none; }
+
+  /* Modal (Export Bundle) */
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(24, 21, 41, 0.42); display: none; align-items: center; justify-content: center; padding: 24px; z-index: 50; }
+  .modal-backdrop.open { display: flex; }
+  .modal { background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); max-width: 820px; width: 100%; max-height: 85vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 40px rgba(24, 21, 41, 0.14); }
+  .modal-head { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+  .modal-body { padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
+
+  /* Toast */
+  .toast {
+    position: fixed; bottom: 24px; right: 24px; background: var(--surface); border: 1px solid var(--border-strong);
+    color: var(--text); padding: 10px 16px; border-radius: var(--radius-md); font-size: 13px; font-weight: 500;
+    opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity 180ms ease, transform 180ms ease; z-index: 60;
+  }
   .toast.show { opacity: 1; transform: translateY(0); }
-  .footer-note { grid-column: 1 / -1; text-align: center; color: var(--muted); font-size: 11px; padding-top: 6px; }
+
+  .empty-state { padding: 36px 20px; text-align: center; color: var(--muted); font-size: 13.5px; }
+  .empty-state p { margin: 0 0 12px; }
+  .helper { font-size: 12px; color: var(--muted); margin-top: 6px; }
 </style>
 </head>
 <body>
 
-<header>
-  <div>
-    <h1>IDS/IPS Evasion &amp; Snort Signature Detection Lab</h1>
-    <p>CEH Module 12 &mdash; craft a payload, apply an evasion technique, see if it slips the signature set.</p>
-  </div>
-  <div style="display:flex; gap:8px;">
-    <span class="badge" id="rule-count-badge">0 active rules</span>
-    <span class="badge">10 evasion techniques</span>
-  </div>
-</header>
+<div class="app-shell">
+  <!-- Sidebar Navigation -->
+  <aside class="sidebar">
+    <div class="brand">Snort Detection Lab</div>
 
-<main>
+    <nav class="nav-list" aria-label="Workspace views">
+      <button class="nav-btn active" data-view="console" onclick="switchView('console')">
+        <span>Test Console</span>
+        <span class="nav-count" id="nav-tech-count">14</span>
+      </button>
+      <button class="nav-btn" data-view="matrix" onclick="switchView('matrix')">
+        <span>Coverage Matrix</span>
+        <span class="nav-count" id="nav-matrix-count">98</span>
+      </button>
+      <button class="nav-btn" data-view="network" onclick="switchView('network')">
+        <span>Stream &amp; Rate Lab</span>
+      </button>
+      <button class="nav-btn" data-view="rules" onclick="switchView('rules')">
+        <span>Rule Workbench</span>
+        <span class="nav-count" id="nav-rule-count">10</span>
+      </button>
+      <button class="nav-btn" data-view="history" onclick="switchView('history')">
+        <span>Audit History</span>
+        <span class="nav-count" id="nav-history-count">0</span>
+      </button>
+    </nav>
 
-  <section class="panel">
-    <h2>
-      <span>Evasion Test Console</span>
-      <select id="preset" onchange="applyPreset(this.value)"><option value="">Load preset payload…</option></select>
-    </h2>
-    <div class="body">
-      <label>Payload</label>
-      <textarea id="payload" rows="3">' UNION SELECT username, password FROM users-- -</textarea>
+    <div class="sidebar-section">
+      <h3 class="sidebar-section-title">Active Snort 3 Inspectors</h3>
+      <label class="inspector-toggle">
+        <span>stream_ip / stream_tcp</span>
+        <input type="checkbox" id="cfg-stream" checked onchange="onInspectorToggle()"/>
+      </label>
+      <label class="inspector-toggle">
+        <span>http_inspect</span>
+        <input type="checkbox" id="cfg-http" checked onchange="onInspectorToggle()"/>
+      </label>
+      <label class="inspector-toggle">
+        <span>sql_normalizer</span>
+        <input type="checkbox" id="cfg-sql" checked onchange="onInspectorToggle()"/>
+      </label>
+      <label class="inspector-toggle">
+        <span>shell_deobfuscator</span>
+        <input type="checkbox" id="cfg-shell" checked onchange="onInspectorToggle()"/>
+      </label>
+      <label class="inspector-toggle">
+        <span>pcre wildcard engine</span>
+        <input type="checkbox" id="cfg-pcre" checked onchange="onInspectorToggle()"/>
+      </label>
+      <p class="inspector-hint">Toggle individual inspectors off to simulate misconfigured sensors and expose detection blind spots.</p>
+    </div>
+  </aside>
 
-      <div class="row">
-        <div>
-          <label>Protocol Context</label>
-          <select id="protocol">
-            <option value="http">HTTP (web request)</option>
-            <option value="tcp">TCP (generic / shell)</option>
-            <option value="icmp">ICMP (ping payload)</option>
-            <option value="any">Any</option>
+  <!-- Main Workspace -->
+  <div class="main-wrap">
+    <header class="topbar">
+      <div class="breadcrumb">
+        <span>Detection Workbench</span>
+        <span aria-hidden="true">/</span>
+        <strong id="crumb-title">Test Console</strong>
+      </div>
+      <div class="topbar-actions">
+        <button class="btn btn-primary" onclick="openExportModal()">Export Snort Bundle</button>
+      </div>
+    </header>
+
+    <main class="content">
+      <!-- ==================== VIEW 1: TEST CONSOLE ==================== -->
+      <section class="view active" id="view-console">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">Chained Evasion &amp; Preprocessor Inspector</h1>
+            <p class="page-sub">Stack multiple evasion transforms in sequence, inspect the exact wire mutation, and trace every Snort 3 normalization pass before signature matching.</p>
+          </div>
+          <select id="preset-select" style="width: 280px;" onchange="applyPreset(this.value)">
+            <option value="">Load attack preset…</option>
           </select>
         </div>
-        <div>
-          <label>Evasion Technique</label>
-          <select id="technique" onchange="updateTechniqueDesc()"></select>
-        </div>
-      </div>
-      <p class="desc" id="technique-desc"></p>
 
-      <button class="btn-primary" onclick="runTest()">Run Evasion Test</button>
+        <div class="grid-console">
+          <!-- Left: Craft & Chain Controls -->
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Payload &amp; Evasion Chain</h2>
+              <button class="btn btn-secondary btn-sm" onclick="loadRecommendedChain()">Load 3-Layer Attack Chain</button>
+            </div>
+            <div class="panel-body">
+              <label class="field-label" for="payload-input">Raw Attack Payload</label>
+              <textarea id="payload-input" rows="3">' UNION SELECT username, password FROM users-- -</textarea>
 
-      <div class="verdict" id="verdict"></div>
-      <div class="compare" id="compare" style="display:none; grid-template-columns: 1fr 1fr 1fr;">
-        <div class="box">
-          <div class="title">1. Baseline (Raw Attack)</div>
-          <div id="baseline-status" class="mono"></div>
-          <div id="baseline-matches" style="margin-top:6px;"></div>
+              <div class="field-row">
+                <div>
+                  <label class="field-label" for="protocol-select">Protocol Context</label>
+                  <select id="protocol-select">
+                    <option value="http">HTTP (web traffic)</option>
+                    <option value="tcp">TCP (shell / stream)</option>
+                    <option value="icmp">ICMP (ping / tunnel)</option>
+                    <option value="any">Any protocol</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="field-label" for="technique-select">Add Evasion Layer</label>
+                  <div style="display:flex; gap:8px;">
+                    <select id="technique-select" onchange="updateTechHelper()"></select>
+                    <button class="btn btn-secondary" onclick="addChainLayer()">Add</button>
+                  </div>
+                </div>
+              </div>
+              <p class="helper" id="tech-helper"></p>
+
+              <div class="field-group">
+                <div style="display:flex; align-items:center; justify-content:space-between;">
+                  <label class="field-label" style="margin-bottom:0;">Active Evasion Sequence (applied in order)</label>
+                  <button class="btn-link" onclick="clearChain()">Clear chain</button>
+                </div>
+                <div class="chain-bar" id="chain-bar"></div>
+              </div>
+
+              <div style="margin-top:18px; display:flex; gap:10px; flex-wrap:wrap;">
+                <button class="btn btn-primary" style="flex:1;" onclick="runConsoleTest()">Run Evasion Test</button>
+                <button class="btn btn-secondary" onclick="switchView('matrix'); runMatrix();">Run Full Matrix</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Live Verdict & Buffer Inspection -->
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Inspection Result</h2>
+              <div class="segmented" role="tablist" aria-label="Buffer view mode">
+                <button class="active" id="mode-text" onclick="setBufferMode('text')">Text &amp; Matches</button>
+                <button id="mode-hex" onclick="setBufferMode('hex')">Wire Hex Dump</button>
+              </div>
+            </div>
+            <div class="panel-body" id="result-area">
+              <div class="empty-state">
+                <p>Run a single or multi-layer evasion test to compare Naive IDS vs. Preprocessor-Tuned Snort 3 detection.</p>
+                <button class="btn btn-primary" onclick="runConsoleTest()">Run Default SQLi Test</button>
+              </div>
+            </div>
+          </div>
         </div>
-        <div class="box">
-          <div class="title">2. Naive IDS (Evaded)</div>
-          <div id="evaded-status" class="mono"></div>
-          <div id="evaded-matches" style="margin-top:6px;"></div>
+
+        <!-- Stage-by-stage transformation trace -->
+        <div class="panel" id="trace-panel" style="margin-top:20px; display:none;">
+          <div class="panel-head">
+            <h2 class="panel-title">Stage-by-Stage Pipeline Trace</h2>
+            <span class="mono" style="font-size:12px; color:var(--muted);" id="trace-summary"></span>
+          </div>
+          <div class="panel-body" id="trace-body"></div>
         </div>
-        <div class="box" style="border-color: rgba(57,196,143,.4); background: rgba(57,196,143,.04);">
-          <div class="title" style="color:var(--ok);">3. Tuned IDS (Remediated)</div>
-          <div id="remediated-status" class="mono"></div>
-          <div id="remediated-actions" style="margin-top:4px; font-size:10px; color:var(--accent-2);"></div>
-          <div id="remediated-matches" style="margin-top:6px;"></div>
+      </section>
+
+      <!-- ==================== VIEW 2: COVERAGE MATRIX ==================== -->
+      <section class="view" id="view-matrix">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">Evasion Coverage &amp; False-Positive Matrix</h1>
+            <p class="page-sub">Evaluates every attack preset against all 14 evasion techniques plus a benign traffic corpus using your current Snort 3 inspector settings. Click any cell to inspect it.</p>
+          </div>
+          <button class="btn btn-primary" onclick="runMatrix()">Re-run Matrix</button>
         </div>
+
+        <div class="kpi-strip" id="matrix-kpis">
+          <div class="kpi-cell"><div class="kpi-label">Total Evasion Tests</div><div class="kpi-value" id="kpi-total">—</div><div class="kpi-sub">7 presets × 14 techniques</div></div>
+          <div class="kpi-cell"><div class="kpi-label">Naive Bypass Rate</div><div class="kpi-value status-warn" id="kpi-naive">—</div><div class="kpi-sub" id="kpi-naive-sub">Without preprocessors</div></div>
+          <div class="kpi-cell"><div class="kpi-label">Tuned Catch Rate</div><div class="kpi-value status-ok" id="kpi-tuned">—</div><div class="kpi-sub" id="kpi-tuned-sub">With active inspectors</div></div>
+          <div class="kpi-cell"><div class="kpi-label">Active Blind Spots</div><div class="kpi-value" id="kpi-blind">—</div><div class="kpi-sub">Evaded tuned sensor</div></div>
+          <div class="kpi-cell"><div class="kpi-label">False Positive Rate</div><div class="kpi-value" id="kpi-fp">—</div><div class="kpi-sub" id="kpi-fp-sub">5 benign corpus checks</div></div>
+        </div>
+
+        <div class="panel" id="blindspot-panel" style="margin-bottom:20px; display:none;">
+          <div class="panel-head">
+            <h2 class="panel-title">Detected Blind Spots &amp; Hardening Actions</h2>
+            <button class="btn btn-primary btn-sm" onclick="enableAllInspectorsAndRerun()">Enable All Inspectors</button>
+          </div>
+          <div class="panel-body" id="blindspot-list"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">Attack × Evasion Heatmap</h2>
+            <div style="font-size:12px; color:var(--muted);">
+              <span class="status-ok">Remediated</span> · <span class="status-danger">Bypassed</span> · <span class="status-warn">Naive Caught</span>
+            </div>
+          </div>
+          <div class="panel-body matrix-wrap" id="matrix-table-wrap">
+            <div class="empty-state"><p>Loading coverage matrix…</p></div>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-top:20px;">
+          <div class="panel-head">
+            <h2 class="panel-title">Benign Traffic Corpus (Precision Check)</h2>
+            <span style="font-size:12px; color:var(--muted);" id="fp-status-label">0 false positives</span>
+          </div>
+          <div class="panel-body" id="benign-corpus-wrap"></div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 3: STREAM & RATE LAB ==================== -->
+      <section class="view" id="view-network">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">Packet Fragmentation &amp; SYN Rate-Filter Lab</h1>
+            <p class="page-sub">Simulate wire-level IP/TCP stream fragmentation against stream_ip reassembly, and compare naive single-SYN alerting against Snort 3 detection_filter thresholds.</p>
+          </div>
+        </div>
+
+        <div class="grid-two">
+          <!-- Fragmentation Simulator -->
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">IP / TCP Stream Fragmentation Simulator</h2>
+            </div>
+            <div class="panel-body">
+              <label class="field-label" for="frag-payload">Payload to Fragment</label>
+              <input type="text" id="frag-payload" class="mono" value="GET /etc/passwd HTTP/1.1"/>
+
+              <div class="field-row">
+                <div>
+                  <label class="field-label" for="frag-mtu">Fragment Size (bytes)</label>
+                  <input type="number" id="frag-mtu" min="4" max="32" value="6"/>
+                </div>
+                <div>
+                  <label class="field-label" for="frag-proto">Protocol</label>
+                  <select id="frag-proto">
+                    <option value="http">HTTP</option>
+                    <option value="tcp">TCP</option>
+                    <option value="icmp">ICMP</option>
+                  </select>
+                </div>
+              </div>
+
+              <label class="inspector-toggle" style="margin-top:12px; max-width:260px;">
+                <span>Deliver fragments out-of-order</span>
+                <input type="checkbox" id="frag-ooo" checked/>
+              </label>
+
+              <button class="btn btn-primary" style="margin-top:14px; width:100%;" onclick="runFragSim()">Simulate Packet Fragmentation</button>
+
+              <div id="frag-output" style="margin-top:18px;"></div>
+            </div>
+          </div>
+
+          <!-- SYN Scan Threshold Simulator -->
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">TCP SYN Port Scan vs. detection_filter</h2>
+              <div class="segmented">
+                <button onclick="setSynPreset(12, 200)">Fast (-T4)</button>
+                <button onclick="setSynPreset(10, 1200)">Normal (-T3)</button>
+                <button onclick="setSynPreset(8, 3500)">Stealth (-T1)</button>
+              </div>
+            </div>
+            <div class="panel-body">
+              <div class="field-row" style="margin-top:0;">
+                <div>
+                  <label class="field-label" for="syn-count">SYN Packets Sent</label>
+                  <input type="number" id="syn-count" min="1" max="30" value="12"/>
+                </div>
+                <div>
+                  <label class="field-label" for="syn-interval">Interval Between SYNs (ms)</label>
+                  <input type="number" id="syn-interval" min="50" max="10000" value="250"/>
+                </div>
+              </div>
+              <div class="field-row">
+                <div>
+                  <label class="field-label" for="syn-thresh">Filter Threshold (count)</label>
+                  <input type="number" id="syn-thresh" min="2" max="20" value="5"/>
+                </div>
+                <div>
+                  <label class="field-label" for="syn-window">Sliding Window (seconds)</label>
+                  <input type="number" id="syn-window" min="1" max="60" value="10"/>
+                </div>
+              </div>
+
+              <button class="btn btn-primary" style="margin-top:14px; width:100%;" onclick="runSynSim()">Simulate SYN Scan</button>
+
+              <div id="syn-output" style="margin-top:18px;"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 4: RULE WORKBENCH ==================== -->
+      <section class="view" id="view-rules">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">Snort 3 &amp; PCRE Rule Workbench</h1>
+            <p class="page-sub">Author literal content or PCRE regex rules, import raw Snort/Suricata syntax directly, and audit hit counts across your active rule set.</p>
+          </div>
+        </div>
+
+        <div class="grid-console">
+          <!-- Left: Active Rules -->
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Active Rule Set</h2>
+              <input type="text" id="rule-search" placeholder="Search rules by message, token, or SID…" style="width:260px; padding:6px 10px; font-size:12.5px;" oninput="renderRules()"/>
+            </div>
+            <div class="panel-body" id="rule-list"></div>
+          </div>
+
+          <!-- Right: Author & Import -->
+          <div style="display:flex; flex-direction:column; gap:20px;">
+            <div class="panel">
+              <div class="panel-head">
+                <h2 class="panel-title">Create Custom Rule (Content + PCRE)</h2>
+              </div>
+              <div class="panel-body">
+                <label class="field-label" for="new-msg">Rule Message</label>
+                <input type="text" id="new-msg" placeholder="e.g. SUSPICIOUS POWERSHELL ENCODED COMMAND"/>
+
+                <div class="field-group">
+                  <label class="field-label" for="new-content">Content Tokens (comma separated, optional if PCRE set)</label>
+                  <input type="text" id="new-content" class="mono" placeholder="e.g. powershell, -enc"/>
+                </div>
+
+                <div class="field-group">
+                  <label class="field-label" for="new-pcre">PCRE Regex Pattern (optional)</label>
+                  <input type="text" id="new-pcre" class="mono" placeholder="e.g. /(?:base64|eval)\s*\(/i"/>
+                </div>
+
+                <div class="field-row">
+                  <div>
+                    <label class="field-label" for="new-proto">Protocol</label>
+                    <select id="new-proto">
+                      <option value="any">any</option>
+                      <option value="http">http</option>
+                      <option value="tcp">tcp</option>
+                      <option value="icmp">icmp</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="field-label" for="new-sev">Severity</label>
+                    <select id="new-sev">
+                      <option value="low">Low</option>
+                      <option value="medium" selected>Medium</option>
+                      <option value="high">High</option>
+                      <option value="critical">Critical</option>
+                    </select>
+                  </div>
+                </div>
+
+                <button class="btn btn-primary" style="margin-top:16px; width:100%;" onclick="addCustomRule()">Add Rule to Engine</button>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <h2 class="panel-title">Import Snort / Suricata Rule Syntax</h2>
+              </div>
+              <div class="panel-body">
+                <label class="field-label" for="snort-import-input">Paste one or more alert rules</label>
+                <textarea id="snort-import-input" rows="3" placeholder='alert http any any -> any 80 (msg:"CUSTOM JNDI LOG4SHELL"; content:"${jndi:"; pcre:"/ldap|rmi/i"; sid:1000201; rev:1;)'></textarea>
+                <button class="btn btn-secondary" style="margin-top:12px; width:100%;" onclick="importSnortRules()">Parse &amp; Import Rule</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 5: AUDIT HISTORY ==================== -->
+      <section class="view" id="view-history">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">Test Audit History</h1>
+            <p class="page-sub">Filter past runs by outcome and replay any payload directly in the Test Console.</p>
+          </div>
+          <div class="segmented" id="history-filters">
+            <button class="active" onclick="setHistoryFilter('all', this)">All</button>
+            <button onclick="setHistoryFilter('remediated', this)">Remediated</button>
+            <button onclick="setHistoryFilter('bypassed', this)">Bypassed</button>
+            <button onclick="setHistoryFilter('detected', this)">Detected</button>
+            <button onclick="setHistoryFilter('benign', this)">Benign</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">Recent Evaluations</h2>
+            <input type="text" id="history-search" placeholder="Filter by payload or technique…" style="width:260px; padding:6px 10px; font-size:12.5px;" oninput="renderHistory()"/>
+          </div>
+          <div class="panel-body matrix-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Payload</th>
+                  <th>Technique / Chain</th>
+                  <th>Baseline</th>
+                  <th>Naive IDS</th>
+                  <th>Tuned IDS</th>
+                  <th>Outcome</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="history-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- Export Snort Bundle Modal -->
+<div class="modal-backdrop" id="export-modal" onclick="if (event.target === this) closeExportModal()">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="export-modal-title">
+    <div class="modal-head">
+      <h2 class="panel-title" id="export-modal-title">Export Production Snort 3 Bundle</h2>
+      <button class="btn btn-secondary btn-sm" onclick="closeExportModal()">Close</button>
+    </div>
+    <div class="modal-body">
+      <div>
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
+          <label class="field-label" style="margin:0;">tuned.rules (Active Signature Set)</label>
+          <button class="btn-link" onclick="copyText('export-rules-pre')">Copy rules</button>
+        </div>
+        <pre class="code-block" id="export-rules-pre"></pre>
       </div>
-      <div id="payload-wrap" style="display:none;">
-        <label style="margin-top:12px;">Wire / Mutated Payload (Sent by Attacker)</label>
-        <div class="payload-box" id="evaded-payload"></div>
-        <label style="margin-top:10px;">Preprocessor Normalized Payload (Decoded by Tuned NIDS)</label>
-        <div class="payload-box" id="normalized-payload" style="border-color: rgba(57,196,143,.3); color:#9ee4c3;"></div>
+      <div>
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
+          <label class="field-label" style="margin:0;">snort.lua (Synced with Current Inspector Toggles)</label>
+          <button class="btn-link" onclick="copyText('export-lua-pre')">Copy snort.lua</button>
+        </div>
+        <pre class="code-block" id="export-lua-pre"></pre>
       </div>
     </div>
-  </section>
-
-  <div style="display:flex; flex-direction:column; gap:20px;">
-    <section class="panel">
-      <h2>Add Custom Signature Rule</h2>
-      <div class="body">
-        <div class="field">
-          <label>Rule Message</label>
-          <input id="new-msg" placeholder="e.g. SUSPICIOUS BASE64 PIPE"/>
-        </div>
-        <div class="field">
-          <label>Content Tokens (comma separated)</label>
-          <input id="new-content" placeholder="e.g. base64, sh"/>
-        </div>
-        <div class="row">
-          <select id="new-protocol">
-            <option value="any">any</option><option value="http">http</option>
-            <option value="tcp">tcp</option><option value="icmp">icmp</option>
-          </select>
-          <select id="new-severity">
-            <option value="low">low</option><option value="medium" selected>medium</option>
-            <option value="high">high</option><option value="critical">critical</option>
-          </select>
-        </div>
-        <button class="btn-primary" onclick="addRule()">Add Rule</button>
-      </div>
-    </section>
-
-    <section class="panel">
-      <h2>
-        <span>Active Rule Set</span>
-        <button class="btn-ghost" onclick="loadRules()">Refresh</button>
-      </h2>
-      <div class="body rule-list" id="rule-list"></div>
-    </section>
   </div>
+</div>
 
-  <section class="panel" style="grid-column: 1 / -1;">
-    <h2>Evasion Technique Catalog</h2>
-    <div class="cards" id="technique-cards"></div>
-  </section>
-
-  <section class="panel" style="grid-column: 1 / -1;">
-    <h2>
-      <span>Test History</span>
-      <button class="btn-ghost" onclick="loadHistory()">Refresh</button>
-    </h2>
-    <div class="body" style="overflow-x:auto;">
-      <table>
-        <thead><tr><th>Time</th><th>Payload</th><th>Technique</th><th>Baseline</th><th>Naive Result</th><th>Tuned Preprocessor</th><th>Status</th></tr></thead>
-        <tbody id="history-body"></tbody>
-      </table>
-    </div>
-  </section>
-
-  <p class="footer-note">Standalone lab &mdash; not connected to any NIDS/ML project. Backend: engine/server.py</p>
-</main>
-
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
   const API = window.location.origin;
+
   let TECHNIQUES = {};
   let PRESETS = [];
+  let BENIGN_CORPUS = [];
+  let RULES = [];
+  let HISTORY = [];
+  let CURRENT_CHAIN = ["inline_comment"];
+  let LAST_RESULT = null;
+  let BUFFER_MODE = "text";
+  let HISTORY_FILTER = "all";
+  let CURRENT_VIEW = "console";
 
-  function toast(msg) {
-    const t = document.getElementById('toast');
-    t.textContent = msg;
-    t.classList.add('show');
-    setTimeout(() => t.classList.remove('show'), 2200);
+  const VIEW_TITLES = {
+    console: "Test Console",
+    matrix: "Coverage Matrix",
+    network: "Stream & Rate Lab",
+    rules: "Rule Workbench",
+    history: "Audit History",
+  };
+
+  function esc(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
 
+  function toast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(window.__toastTimer);
+    window.__toastTimer = setTimeout(() => t.classList.remove("show"), 2400);
+  }
+
+  function getInspectorConfig() {
+    return {
+      enableStreamReassembly: document.getElementById("cfg-stream").checked,
+      enableHttpInspect: document.getElementById("cfg-http").checked,
+      enableSqlNormalizer: document.getElementById("cfg-sql").checked,
+      enableShellDeobfuscator: document.getElementById("cfg-shell").checked,
+      enablePcreWildcard: document.getElementById("cfg-pcre").checked,
+    };
+  }
+
+  function onInspectorToggle() {
+    if (CURRENT_VIEW === "console" && LAST_RESULT) {
+      runConsoleTest();
+    } else if (CURRENT_VIEW === "matrix") {
+      runMatrix();
+    }
+  }
+
+  function switchView(view) {
+    CURRENT_VIEW = view;
+    document.querySelectorAll(".view").forEach((el) => el.classList.remove("active"));
+    document.getElementById(`view-${view}`).classList.add("active");
+    document.querySelectorAll(".nav-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.view === view);
+    });
+    document.getElementById("crumb-title").textContent = VIEW_TITLES[view] || view;
+    if (view === "matrix") runMatrix();
+    if (view === "rules") loadRules();
+    if (view === "history") loadHistory();
+  }
+
+  // -------------------- Init & Data Loaders --------------------
   async function loadTechniques() {
     const res = await fetch(`${API}/api/techniques`);
     const data = await res.json();
     TECHNIQUES = data.techniques || {};
-    const sel = document.getElementById('technique');
-    sel.innerHTML = Object.entries(TECHNIQUES).map(([k,t]) => `<option value="${k}">${t.name}</option>`).join('');
-    sel.value = 'inline_comment';
-    updateTechniqueDesc();
-    renderTechniqueCards();
+    const keys = Object.keys(TECHNIQUES).filter((k) => k !== "none");
+    document.getElementById("nav-tech-count").textContent = String(keys.length);
+    const sel = document.getElementById("technique-select");
+    sel.innerHTML = keys
+      .map((k) => `<option value="${esc(k)}">${esc(TECHNIQUES[k].name)} (${esc(TECHNIQUES[k].mitre_id)})</option>`)
+      .join("");
+    sel.value = "http_encoding";
+    updateTechHelper();
+    renderChainBar();
   }
 
-  function updateTechniqueDesc() {
-    const key = document.getElementById('technique').value;
-    document.getElementById('technique-desc').textContent = (TECHNIQUES[key] || {}).description || '';
-  }
-
-  function renderTechniqueCards() {
-    const wrap = document.getElementById('technique-cards');
-    wrap.innerHTML = Object.entries(TECHNIQUES).filter(([k]) => k !== 'none').map(([key, t]) => `
-      <div class="card" onclick="document.getElementById('technique').value='${key}'; updateTechniqueDesc();">
-        <div class="name">${t.name}</div>
-        <div class="cdesc">${t.description}</div>
-      </div>`).join('');
+  function updateTechHelper() {
+    const k = document.getElementById("technique-select").value;
+    const t = TECHNIQUES[k];
+    document.getElementById("tech-helper").textContent = t
+      ? `${t.description} Defended by: ${t.remediation_inspector}.`
+      : "";
   }
 
   async function loadPresets() {
     const res = await fetch(`${API}/api/presets`);
     const data = await res.json();
     PRESETS = data.presets || [];
-    document.getElementById('preset').innerHTML = `<option value="">Load preset payload…</option>` +
-      PRESETS.map((p,i) => `<option value="${i}">${p.label}</option>`).join('');
+    BENIGN_CORPUS = data.benign_corpus || [];
+    document.getElementById("nav-matrix-count").textContent = String(
+      PRESETS.length * Math.max(1, Object.keys(TECHNIQUES).length - 1)
+    );
+    const sel = document.getElementById("preset-select");
+    sel.innerHTML =
+      `<option value="">Load attack preset…</option>` +
+      PRESETS.map((p, i) => `<option value="${i}">${esc(p.label)}</option>`).join("");
   }
 
-  function applyPreset(i) {
-    if (i === '') return;
-    const p = PRESETS[parseInt(i,10)];
-    document.getElementById('payload').value = p.payload;
-    document.getElementById('protocol').value = p.protocol;
+  function applyPreset(idx) {
+    if (idx === "") return;
+    const p = PRESETS[Number(idx)];
+    if (!p) return;
+    document.getElementById("payload-input").value = p.payload;
+    document.getElementById("protocol-select").value = p.protocol;
+    runConsoleTest();
   }
 
-  function severityPill(sev) { return `<span class="pill ${sev}">${sev}</span>`; }
-
-  async function loadRules() {
-    const res = await fetch(`${API}/api/rules`);
-    const data = await res.json();
-    const rules = data.rules || [];
-    document.getElementById('rule-count-badge').textContent = `${rules.length} active rules`;
-    document.getElementById('rule-list').innerHTML = rules.map(r => `
-      <div class="rule">
-        <div class="top">
-          <span class="pill">sid:${r.sid}</span>
-          ${severityPill(r.severity)}
-          <span class="pill">${r.protocol}</span>
-          ${r.custom ? '<span class="pill custom">custom</span>' : ''}
-          <span style="margin-left:auto; font-size:10.5px; color:var(--muted);">${r.hits} hits</span>
-        </div>
-        <div class="msg">${r.msg}</div>
-        <div class="content">${(r.content||[]).join(' + ') || (r.min_len ? `len &gt; ${r.min_len}` : (r.threshold_count ? `\u2265${r.threshold_count}/${r.threshold_seconds}s` : ''))}</div>
-        ${r.custom ? `<button class="btn-danger-link" onclick="deleteRule(${r.sid})">remove</button>` : ''}
-      </div>`).join('');
+  // -------------------- Chain Builder --------------------
+  function renderChainBar() {
+    const bar = document.getElementById("chain-bar");
+    if (CURRENT_CHAIN.length === 0) {
+      bar.innerHTML = `<span style="font-size:12.5px; color:var(--muted);">No evasion layers selected (Baseline only). Add up to 5 layers above.</span>`;
+      return;
+    }
+    bar.innerHTML = CURRENT_CHAIN.map((key, idx) => {
+      const name = (TECHNIQUES[key] && TECHNIQUES[key].name) || key;
+      return `${idx > 0 ? '<span class="chain-arrow" aria-hidden="true">→</span>' : ""}
+        <span class="chain-item">
+          <span>${idx + 1}. ${esc(name)}</span>
+          <button type="button" aria-label="Remove ${esc(name)}" onclick="removeChainLayer(${idx})">&times;</button>
+        </span>`;
+    }).join("");
   }
 
-  async function addRule() {
-    const msg = document.getElementById('new-msg').value.trim();
-    const content = document.getElementById('new-content').value.trim();
-    const protocol = document.getElementById('new-protocol').value;
-    const severity = document.getElementById('new-severity').value;
-    if (!msg || !content) { toast('Message and content tokens required.'); return; }
-    await fetch(`${API}/api/rules/add`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({msg, content, protocol, severity}) });
-    document.getElementById('new-msg').value=''; document.getElementById('new-content').value='';
-    toast('Custom rule added.');
-    loadRules();
+  function addChainLayer() {
+    const key = document.getElementById("technique-select").value;
+    if (!key) return;
+    if (CURRENT_CHAIN.length >= 5) {
+      toast("Maximum of 5 chained layers supported.");
+      return;
+    }
+    CURRENT_CHAIN.push(key);
+    renderChainBar();
   }
 
-  async function deleteRule(sid) {
-    await fetch(`${API}/api/rules/delete`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({sid}) });
-    toast(`Rule sid:${sid} removed.`);
-    loadRules();
+  function removeChainLayer(idx) {
+    CURRENT_CHAIN.splice(idx, 1);
+    renderChainBar();
   }
 
-  function renderMatches(matches) {
-    if (!matches || matches.length === 0) return `<span style="color:var(--muted); font-style:italic;">No signature matched.</span>`;
-    return matches.map(m => `<div>&#9888; <b>${m.msg}</b> <span style="color:var(--muted);">(sid:${m.sid})</span><br/><span class="mono" style="color:var(--muted); font-size:10.5px;">${m.evidence}</span></div>`).join('<br/>');
+  function clearChain() {
+    CURRENT_CHAIN = [];
+    renderChainBar();
   }
 
-  async function runTest() {
-    const payload = document.getElementById('payload').value;
-    const technique = document.getElementById('technique').value;
-    const protocol = document.getElementById('protocol').value;
-    if (!payload.trim()) { toast('Enter a payload first.'); return; }
+  function loadRecommendedChain() {
+    document.getElementById("payload-input").value = "' UNION SELECT username, password FROM users-- -";
+    document.getElementById("protocol-select").value = "http";
+    CURRENT_CHAIN = ["inline_comment", "double_url_encode", "fragmentation"];
+    renderChainBar();
+    runConsoleTest();
+  }
 
-    const res = await fetch(`${API}/api/test`, { method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ payload, technique, protocol, syn_flag: protocol === 'tcp' }) });
-    const data = await res.json();
+  // -------------------- Console Test Execution --------------------
+  function toHexDump(text) {
+    const bytes = new TextEncoder().encode(text);
+    const lines = [];
+    for (let i = 0; i < bytes.length; i += 16) {
+      const slice = bytes.slice(i, i + 16);
+      const offset = i.toString(16).padStart(4, "0");
+      const hex = Array.from(slice).map((b) => b.toString(16).padStart(2, "0")).join(" ").padEnd(47, " ");
+      const ascii = Array.from(slice).map((b) => (b >= 32 && b <= 126 ? String.fromCharCode(b) : ".")).join("");
+      lines.push(`${offset}  ${hex}  |${ascii}|`);
+    }
+    return lines.join("\n") || "(empty buffer)";
+  }
 
-    const verdictEl = document.getElementById('verdict');
-    verdictEl.style.display = 'block';
-    if (data.bypassed_detection && data.remediated_detection) { verdictEl.className = 'verdict blocked'; verdictEl.textContent = '\u2713 ' + data.verdict; }
-    else if (data.bypassed_detection) { verdictEl.className = 'verdict bypass'; verdictEl.textContent = '\u26A0 ' + data.verdict; }
-    else if (data.after_evasion.blocked) { verdictEl.className = 'verdict blocked'; verdictEl.textContent = '\u2713 ' + data.verdict; }
-    else { verdictEl.className = 'verdict benign'; verdictEl.textContent = '\u2139 ' + data.verdict; }
+  function highlightSpans(text, matches) {
+    const spans = [];
+    (matches || []).forEach((m) => {
+      (m.matched_spans || []).forEach((s) => {
+        if (typeof s.start === "number" && typeof s.end === "number" && s.end > s.start) {
+          spans.push({ start: s.start, end: Math.min(text.length, s.end) });
+        }
+      });
+    });
+    if (spans.length === 0) return esc(text);
+    spans.sort((a, b) => a.start - b.start);
+    const merged = [spans[0]];
+    for (let i = 1; i < spans.length; i++) {
+      const prev = merged[merged.length - 1];
+      if (spans[i].start <= prev.end) prev.end = Math.max(prev.end, spans[i].end);
+      else merged.push(spans[i]);
+    }
+    let out = "";
+    let cursor = 0;
+    for (const s of merged) {
+      out += esc(text.slice(cursor, s.start));
+      out += `<mark>${esc(text.slice(s.start, s.end))}</mark>`;
+      cursor = s.end;
+    }
+    out += esc(text.slice(cursor));
+    return out;
+  }
 
-    document.getElementById('compare').style.display = 'grid';
-    document.getElementById('baseline-status').innerHTML = data.baseline.blocked ? '<span style="color:var(--danger)">BLOCKED</span>' : '<span style="color:var(--ok)">ALLOWED</span>';
-    document.getElementById('baseline-matches').innerHTML = renderMatches(data.baseline.matches);
-    document.getElementById('evaded-status').innerHTML = data.after_evasion.blocked ? '<span style="color:var(--danger)">BLOCKED</span>' : '<span style="color:var(--ok)">ALLOWED (evaded)</span>';
-    document.getElementById('evaded-matches').innerHTML = renderMatches(data.after_evasion.matches);
+  function renderMatchList(matches) {
+    if (!matches || matches.length === 0) {
+      return `<div class="match-meta">No signature matched</div>`;
+    }
+    return matches
+      .map(
+        (m) => `<div class="match-item">
+          <div><strong>${esc(m.msg)}</strong></div>
+          <div class="match-meta mono">sid:${esc(m.sid)} · ${esc(m.evidence)}</div>
+        </div>`
+      )
+      .join("");
+  }
 
-    const remediatedEl = document.getElementById('remediated-status');
-    if (data.remediated) {
-      remediatedEl.innerHTML = data.remediated.blocked ? '<span style="color:var(--ok)">BLOCKED (Caught)</span>' : '<span style="color:var(--danger)">ALLOWED (Evaded)</span>';
-      document.getElementById('remediated-actions').innerHTML = (data.preprocessor_actions || []).map(a => `&bull; ${a}`).join('<br/>') || 'No preprocessor transform needed';
-      document.getElementById('remediated-matches').innerHTML = renderMatches(data.remediated.matches);
+  function setBufferMode(mode) {
+    BUFFER_MODE = mode;
+    document.getElementById("mode-text").classList.toggle("active", mode === "text");
+    document.getElementById("mode-hex").classList.toggle("active", mode === "hex");
+    if (LAST_RESULT) renderConsoleResult(LAST_RESULT);
+  }
+
+  async function runConsoleTest() {
+    const payload = document.getElementById("payload-input").value;
+    const protocol = document.getElementById("protocol-select").value;
+    if (!payload.trim()) {
+      toast("Enter an attack payload first.");
+      return;
     }
 
-    document.getElementById('payload-wrap').style.display = 'block';
-    document.getElementById('evaded-payload').textContent = data.evaded_payload;
-    if (document.getElementById('normalized-payload')) {
-      document.getElementById('normalized-payload').textContent = data.normalized_payload || data.evaded_payload;
+    const res = await fetch(`${API}/api/test`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        payload,
+        techniques: CURRENT_CHAIN.length > 0 ? CURRENT_CHAIN : ["none"],
+        protocol,
+        syn_flag: protocol === "tcp",
+        preprocessor_config: getInspectorConfig(),
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      toast(data.error || "Test failed.");
+      return;
     }
-
+    LAST_RESULT = data;
+    renderConsoleResult(data);
     loadRules();
     loadHistory();
   }
 
-  async function loadHistory() {
-    const res = await fetch(`${API}/api/log?limit=25`);
-    const data = await res.json();
-    const rows = data.log || [];
-    document.getElementById('history-body').innerHTML = rows.map(r => {
-      const t = new Date(r.timestamp*1000).toLocaleTimeString();
-      let resultColor = 'var(--accent-2)';
-      let resultText = 'Benign';
-      if (r.bypassed_detection && r.remediated_detection) {
-        resultColor = 'var(--ok)';
-        resultText = 'Remediated';
-      } else if (r.bypassed_detection && !r.remediated_detection) {
-        resultColor = 'var(--danger)';
-        resultText = 'Evaded';
-      } else if (r.after_evasion.blocked) {
-        resultColor = 'var(--warn)';
-        resultText = 'Detected';
-      }
-      const tunedText = r.remediated ? (r.remediated.blocked ? 'Blocked' : 'Allowed') : (r.after_evasion.blocked ? 'Blocked' : 'Allowed');
-      return `<tr>
-        <td class="mono">${t}</td>
-        <td class="mono">${(r.original_payload||'').slice(0,40)}</td>
-        <td>${(r.technique_meta||{}).name || r.technique}</td>
-        <td>${r.baseline.blocked ? 'Blocked' : 'Allowed'}</td>
-        <td>${r.after_evasion.blocked ? 'Blocked' : 'Allowed'}</td>
-        <td style="color:${r.remediated && r.remediated.blocked ? 'var(--ok)' : 'var(--danger)'}; font-weight:600;">${tunedText}</td>
-        <td style="color:${resultColor}; font-weight:600;">${resultText}</td>
-      </tr>`;
-    }).join('') || `<tr><td colspan="7" style="text-align:center; color:var(--muted); padding:20px;">No tests run yet.</td></tr>`;
+  function renderConsoleResult(data) {
+    let verdictClass = "info";
+    if (data.bypassed_detection && data.remediated_detection) verdictClass = "ok";
+    else if (data.bypassed_detection && !data.remediated_detection) verdictClass = "danger";
+    else if (data.after_evasion.blocked) verdictClass = "warn";
+
+    const wireHtml =
+      BUFFER_MODE === "hex"
+        ? esc(toHexDump(data.evaded_payload))
+        : highlightSpans(data.evaded_payload, data.after_evasion.matches);
+
+    const normHtml =
+      BUFFER_MODE === "hex"
+        ? esc(toHexDump(data.normalized_payload))
+        : highlightSpans(data.normalized_payload, data.remediated.matches);
+
+    document.getElementById("result-area").innerHTML = `
+      <div class="verdict-bar ${verdictClass}">
+        <span>${esc(data.verdict)}</span>
+        <span class="mono" style="font-size:12px;">${data.preprocessor_passes} pass${data.preprocessor_passes === 1 ? "" : "es"} · ${data.preprocessor_actions.length} transforms</span>
+      </div>
+
+      <div class="stage-grid">
+        <div class="stage-col">
+          <div class="stage-heading">1. Baseline (Raw)</div>
+          <div class="stage-status ${data.baseline.blocked ? "status-danger" : "status-muted"}">${data.baseline.blocked ? "BLOCKED" : "ALLOWED"}</div>
+          ${renderMatchList(data.baseline.matches)}
+        </div>
+        <div class="stage-col">
+          <div class="stage-heading">2. Naive IDS (Wire)</div>
+          <div class="stage-status ${data.after_evasion.blocked ? "status-warn" : "status-danger"}">${data.after_evasion.blocked ? "BLOCKED" : "BYPASSED"}</div>
+          ${renderMatchList(data.after_evasion.matches)}
+        </div>
+        <div class="stage-col">
+          <div class="stage-heading">3. Tuned Snort 3</div>
+          <div class="stage-status ${data.remediated.blocked ? "status-ok" : "status-danger"}">${data.remediated.blocked ? "CAUGHT" : "EVADED"}</div>
+          ${renderMatchList(data.remediated.matches)}
+        </div>
+      </div>
+
+      <label class="field-label">Wire / Mutated Payload (${new TextEncoder().encode(data.evaded_payload).length} bytes)</label>
+      <div class="code-block">${wireHtml}</div>
+
+      <label class="field-label" style="margin-top:12px;">Normalized Canonical Buffer (${new TextEncoder().encode(data.normalized_payload).length} bytes)</label>
+      <div class="code-block ok-highlight">${normHtml}</div>
+    `;
+
+    // Pipeline Trace
+    const tracePanel = document.getElementById("trace-panel");
+    tracePanel.style.display = "block";
+    document.getElementById("trace-summary").textContent = `${data.evasion_chain.length} evasion step(s) → ${data.preprocessor_trace.length} preprocessor decode step(s)`;
+
+    const chainRows = (data.evasion_chain || [])
+      .map(
+        (step, idx) => `<div class="trace-row">
+          <div class="trace-stage" style="color:var(--warn-text);">Attacker Layer ${idx + 1}</div>
+          <div>
+            <div class="trace-action">${esc(step.name)}</div>
+            <div class="code-block">${esc(step.output)}</div>
+          </div>
+        </div>`
+      )
+      .join("");
+
+    const prepRows = (data.preprocessor_trace || [])
+      .map(
+        (step) => `<div class="trace-row">
+          <div class="trace-stage">Pass ${step.pass} · ${esc(step.inspector)}</div>
+          <div>
+            <div class="trace-action">${esc(step.action)}</div>
+            <div class="code-block ok-highlight">${esc(step.after)}</div>
+          </div>
+        </div>`
+      )
+      .join("");
+
+    document.getElementById("trace-body").innerHTML = `
+      <div class="trace-list" style="margin-top:0; border-top:none;">
+        ${chainRows}
+        ${prepRows || `<div class="trace-row"><div class="trace-stage">Preprocessor</div><div class="match-meta">No normalization transforms triggered with current inspector settings.</div></div>`}
+      </div>
+    `;
   }
 
+  // -------------------- Coverage Matrix --------------------
+  async function runMatrix() {
+    const res = await fetch(`${API}/api/matrix`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ preprocessor_config: getInspectorConfig() }),
+    });
+    const report = await res.json();
+    const s = report.summary;
+
+    document.getElementById("kpi-total").textContent = String(s.total_tests);
+    document.getElementById("kpi-naive").textContent = `${s.naive_bypass_rate}%`;
+    document.getElementById("kpi-naive-sub").textContent = `${s.naive_bypasses} of ${s.total_tests} slipped naive rules`;
+    document.getElementById("kpi-tuned").textContent = `${s.tuned_remediation_rate}%`;
+    document.getElementById("kpi-tuned-sub").textContent = `${s.tuned_detections} of ${s.total_tests} caught`;
+
+    const blindEl = document.getElementById("kpi-blind");
+    blindEl.textContent = String(s.blind_spots);
+    blindEl.className = `kpi-value ${s.blind_spots > 0 ? "status-danger" : "status-ok"}`;
+
+    const fpEl = document.getElementById("kpi-fp");
+    fpEl.textContent = `${s.false_positive_rate}%`;
+    fpEl.className = `kpi-value ${s.false_positives > 0 ? "status-danger" : "status-ok"}`;
+    document.getElementById("kpi-fp-sub").textContent = `${s.false_positives} false alert(s) on ${s.benign_total} benign samples`;
+
+    // Blind Spots Advisory
+    const blindCells = report.cells.filter((c) => c.status === "bypassed");
+    const blindPanel = document.getElementById("blindspot-panel");
+    if (blindCells.length > 0) {
+      blindPanel.style.display = "block";
+      const byTech = new Map();
+      for (const cell of blindCells) {
+        if (!byTech.has(cell.technique)) {
+          byTech.set(cell.technique, { count: 0, fix: cell.recommended_fix });
+        }
+        byTech.get(cell.technique).count += 1;
+      }
+      document.getElementById("blindspot-list").innerHTML = Array.from(byTech.entries())
+        .map(([tech, info]) => {
+          const meta = TECHNIQUES[tech] || { name: tech, remediation_inspector: "http_inspect" };
+          return `<div class="advisory-row">
+            <div>
+              <div><strong>${esc(meta.name)}</strong> · <span class="status-danger">${info.count} preset(s) bypassed</span></div>
+              <div class="match-meta">${esc(info.fix || "Enable matching preprocessor inspector.")}</div>
+            </div>
+            <button class="btn btn-secondary btn-sm" onclick="enableInspector('${esc(meta.remediation_inspector)}')">Enable ${esc(meta.remediation_inspector)}</button>
+          </div>`;
+        })
+        .join("");
+    } else {
+      blindPanel.style.display = "none";
+    }
+
+    // Build Matrix Table
+    const cellMap = new Map();
+    for (const c of report.cells) cellMap.set(`${c.preset_id}::${c.technique}`, c);
+
+    const shortLabel = (name) => name.split(" ").slice(0, 2).join(" ");
+    const headCols = report.techniques
+      .map((t) => `<th title="${esc(t.meta.name)}">${esc(shortLabel(t.meta.name))}</th>`)
+      .join("");
+
+    const rowsHtml = report.presets
+      .map((p) => {
+        const tds = report.techniques
+          .map((t) => {
+            const c = cellMap.get(`${p.id}::${t.key}`);
+            const cls = `cell-${c.status}`;
+            const label =
+              c.status === "remediated"
+                ? "Caught"
+                : c.status === "bypassed"
+                  ? "Bypass"
+                  : c.status === "detected"
+                    ? "Naive"
+                    : "None";
+            return `<td><button class="matrix-cell-btn ${cls}" title="${esc(p.label)} + ${esc(t.meta.name)}" onclick="inspectMatrixCell('${esc(p.id)}','${esc(t.key)}')">${label}</button></td>`;
+          })
+          .join("");
+        return `<tr>
+          <td style="white-space:nowrap;">
+            <strong>${esc(p.label)}</strong>
+            <div class="match-meta">${esc(p.protocol.toUpperCase())} · ${esc(p.attack_class)}</div>
+          </td>
+          ${tds}
+        </tr>`;
+      })
+      .join("");
+
+    document.getElementById("matrix-table-wrap").innerHTML = `
+      <table class="data-table">
+        <thead><tr><th>Attack Preset</th>${headCols}</tr></thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    `;
+
+    // Benign corpus table
+    document.getElementById("fp-status-label").textContent =
+      s.false_positives === 0 ? "0 false positives · 100% precision" : `${s.false_positives} false positive alert(s) triggered`;
+    const fpById = new Map(report.false_positive_details.map((d) => [d.sample.id, d.matches]));
+    document.getElementById("benign-corpus-wrap").innerHTML = `
+      <table class="data-table">
+        <thead><tr><th>Sample</th><th>Protocol</th><th>Payload</th><th>Result</th></tr></thead>
+        <tbody>
+          ${BENIGN_CORPUS.map((sample) => {
+            const hits = fpById.get(sample.id) || [];
+            return `<tr>
+              <td><strong>${esc(sample.label)}</strong></td>
+              <td class="mono">${esc(sample.protocol)}</td>
+              <td class="mono">${esc(sample.payload)}</td>
+              <td class="${hits.length ? "status-danger" : "status-ok"}">${hits.length ? `False Positive (${hits.map((h) => h.sid).join(", ")})` : "Allowed (Clean)"}</td>
+            </tr>`;
+          }).join("")}
+        </tbody>
+      </table>
+    `;
+  }
+
+  function enableInspector(inspector) {
+    const map = {
+      stream_reassembly: "cfg-stream",
+      http_inspect: "cfg-http",
+      sql_normalizer: "cfg-sql",
+      shell_deobfuscator: "cfg-shell",
+      pcre_wildcard: "cfg-pcre",
+    };
+    const id = map[inspector];
+    if (id) {
+      document.getElementById(id).checked = true;
+      toast(`Enabled ${inspector} inspector.`);
+      runMatrix();
+    }
+  }
+
+  function enableAllInspectorsAndRerun() {
+    ["cfg-stream", "cfg-http", "cfg-sql", "cfg-shell", "cfg-pcre"].forEach((id) => {
+      document.getElementById(id).checked = true;
+    });
+    toast("All Snort 3 inspectors enabled.");
+    runMatrix();
+  }
+
+  function inspectMatrixCell(presetId, techKey) {
+    const preset = PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    document.getElementById("payload-input").value = preset.payload;
+    document.getElementById("protocol-select").value = preset.protocol;
+    CURRENT_CHAIN = [techKey];
+    renderChainBar();
+    switchView("console");
+    runConsoleTest();
+  }
+
+  // -------------------- Stream & SYN Simulators --------------------
+  async function runFragSim() {
+    const payload = document.getElementById("frag-payload").value;
+    const mtu_bytes = Number(document.getElementById("frag-mtu").value) || 6;
+    const protocol = document.getElementById("frag-proto").value;
+    const out_of_order = document.getElementById("frag-ooo").checked;
+
+    const res = await fetch(`${API}/api/simulate/fragments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ payload, protocol, mtu_bytes, out_of_order }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      toast(data.error || "Simulation failed.");
+      return;
+    }
+
+    const naiveClass = data.naive_any_matched ? "status-warn" : "status-danger";
+    const tunedClass = data.tuned_matches.length > 0 ? "status-ok" : "status-muted";
+
+    document.getElementById("frag-output").innerHTML = `
+      <div class="verdict-bar ${data.tuned_matches.length > 0 && !data.naive_any_matched ? "ok" : "info"}">
+        <span>${data.fragments.length} fragments · Naive: ${data.naive_any_matched ? "Caught" : "Bypassed"} · stream_ip: ${data.tuned_matches.length > 0 ? "Reassembled & Caught" : "No Rule Match"}</span>
+      </div>
+      <table class="data-table">
+        <thead><tr><th>Wire #</th><th>Offset</th><th>MF</th><th>ASCII Slice</th><th>Hex Bytes</th><th>Naive IDS</th></tr></thead>
+        <tbody>
+          ${data.fragments
+            .map(
+              (f) => `<tr>
+                <td class="mono">#${f.wire_order}</td>
+                <td class="mono">${f.offset}..${f.offset + f.length}</td>
+                <td class="mono">${f.more_fragments ? "1" : "0"}</td>
+                <td class="mono">${esc(f.data)}</td>
+                <td class="mono" style="color:var(--muted);">${esc(f.hex)}</td>
+                <td class="${f.naive_matched ? "status-warn" : "status-danger"}">${f.naive_matched ? "Alert" : "Missed"}</td>
+              </tr>`
+            )
+            .join("")}
+        </tbody>
+      </table>
+      <div style="margin-top:14px;">
+        <label class="field-label">Reassembled Stream Buffer (sorted by IP/TCP offset)</label>
+        <div class="code-block ok-highlight">${highlightSpans(data.reassembled_payload, data.tuned_matches)}</div>
+        <div class="match-meta" style="margin-top:6px;">
+          <span class="${naiveClass}">Naive single-packet match: ${data.naive_any_matched ? "Yes" : "No"}</span> ·
+          <span class="${tunedClass}">Tuned matches: ${data.tuned_matches.map((m) => m.msg).join(", ") || "None"}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  function setSynPreset(count, interval) {
+    document.getElementById("syn-count").value = String(count);
+    document.getElementById("syn-interval").value = String(interval);
+    runSynSim();
+  }
+
+  async function runSynSim() {
+    const packet_count = Number(document.getElementById("syn-count").value) || 12;
+    const interval_ms = Number(document.getElementById("syn-interval").value) || 250;
+    const threshold_count = Number(document.getElementById("syn-thresh").value) || 5;
+    const threshold_window_sec = Number(document.getElementById("syn-window").value) || 10;
+
+    const res = await fetch(`${API}/api/simulate/syn-scan`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ packet_count, interval_ms, threshold_count, threshold_window_sec }),
+    });
+    const data = await res.json();
+
+    document.getElementById("syn-output").innerHTML = `
+      <div class="verdict-bar ${data.tuned_alert_count > 0 ? "ok" : "warn"}">
+        <span>${esc(data.profile)}</span>
+        <span class="mono" style="font-size:12px;">Naive: ${data.naive_alert_count} alerts · Tuned: ${data.tuned_alert_count} alerts</span>
+      </div>
+      <p class="helper" style="margin:0 0 12px;">${esc(data.summary)}</p>
+      <div style="max-height:290px; overflow-y:auto;">
+        <table class="data-table">
+          <thead><tr><th>Packet</th><th>Time (s)</th><th>Dst Port</th><th>In Window</th><th>Naive (flags:S)</th><th>Tuned Filter</th></tr></thead>
+          <tbody>
+            ${data.events
+              .map(
+                (e) => `<tr>
+                  <td class="mono">SYN #${e.seq}</td>
+                  <td class="mono">${e.time_sec.toFixed(2)}s</td>
+                  <td class="mono">:${e.dst_port}</td>
+                  <td class="mono">${e.window_count} / ${data.threshold_count}</td>
+                  <td class="status-warn">Alert</td>
+                  <td class="${e.tuned_alert ? "status-ok" : "status-muted"}">${e.tuned_alert ? "Scan Alert" : "Suppressed"}</td>
+                </tr>`
+              )
+              .join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  // -------------------- Rule Workbench --------------------
+  async function loadRules() {
+    const res = await fetch(`${API}/api/rules`);
+    const data = await res.json();
+    RULES = data.rules || [];
+    document.getElementById("nav-rule-count").textContent = String(RULES.length);
+    renderRules();
+  }
+
+  function renderRules() {
+    const q = (document.getElementById("rule-search")?.value || "").trim().toLowerCase();
+    const filtered = RULES.filter((r) => {
+      if (!q) return true;
+      return (
+        String(r.sid).includes(q) ||
+        r.msg.toLowerCase().includes(q) ||
+        (r.content || []).join(" ").toLowerCase().includes(q) ||
+        (r.pcre || "").toLowerCase().includes(q)
+      );
+    });
+
+    const wrap = document.getElementById("rule-list");
+    if (filtered.length === 0) {
+      wrap.innerHTML = `<div class="empty-state"><p>No rules match "${esc(q)}".</p></div>`;
+      return;
+    }
+
+    wrap.innerHTML = filtered
+      .map((r) => {
+        const parts = [];
+        if (r.content && r.content.length) parts.push(`content: ${r.content.map((c) => `"${c}"`).join(" AND ")}`);
+        if (r.pcre) parts.push(`pcre: ${r.pcre}`);
+        if (r.min_len) parts.push(`dsize > ${r.min_len} bytes`);
+        if (r.threshold_count) parts.push(`threshold >= ${r.threshold_count} / ${r.threshold_seconds}s`);
+        return `<div class="rule-row">
+          <div>
+            <div class="rule-title">${esc(r.msg)}</div>
+            <div class="rule-meta">
+              <span class="mono">sid:${r.sid}</span>
+              <span aria-hidden="true">·</span>
+              <span class="sev-${esc(r.severity)}">${esc(r.severity)}</span>
+              <span aria-hidden="true">·</span>
+              <span class="mono">${esc(r.protocol)}</span>
+              <span aria-hidden="true">·</span>
+              <span>${esc(r.category)}</span>
+              ${r.custom ? '<span aria-hidden="true">·</span><span style="color:var(--accent-text); font-weight:500;">custom</span>' : ""}
+              <span aria-hidden="true">·</span>
+              <span class="mono">${r.hits} hits</span>
+            </div>
+            <div class="rule-pattern">${esc(parts.join("  |  "))}</div>
+          </div>
+          ${r.custom ? `<button class="btn-danger-text" onclick="deleteRule(${r.sid})">Remove</button>` : ""}
+        </div>`;
+      })
+      .join("");
+  }
+
+  async function addCustomRule() {
+    const msg = document.getElementById("new-msg").value.trim();
+    const content = document.getElementById("new-content").value.trim();
+    const pcre = document.getElementById("new-pcre").value.trim();
+    const protocol = document.getElementById("new-proto").value;
+    const severity = document.getElementById("new-sev").value;
+
+    if (!msg || (!content && !pcre)) {
+      toast("Provide a message and at least one content token or PCRE pattern.");
+      return;
+    }
+
+    const res = await fetch(`${API}/api/rules/add`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ msg, content, pcre: pcre || null, protocol, severity }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      toast(data.error || "Could not add rule.");
+      return;
+    }
+
+    document.getElementById("new-msg").value = "";
+    document.getElementById("new-content").value = "";
+    document.getElementById("new-pcre").value = "";
+    toast(`Rule sid:${data.rule.sid} added.`);
+    loadRules();
+  }
+
+  async function importSnortRules() {
+    const snort_text = document.getElementById("snort-import-input").value.trim();
+    if (!snort_text) {
+      toast("Paste a Snort/Suricata alert rule first.");
+      return;
+    }
+    const res = await fetch(`${API}/api/rules/import`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ snort_text }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      toast(data.error || "Rule syntax error.");
+      return;
+    }
+    document.getElementById("snort-import-input").value = "";
+    toast(`Imported ${data.count} Snort rule(s).`);
+    loadRules();
+  }
+
+  async function deleteRule(sid) {
+    await fetch(`${API}/api/rules/delete`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sid }),
+    });
+    toast(`Removed custom rule sid:${sid}.`);
+    loadRules();
+  }
+
+  // -------------------- Audit History --------------------
+  async function loadHistory() {
+    const res = await fetch(`${API}/api/log?limit=60`);
+    const data = await res.json();
+    HISTORY = data.log || [];
+    document.getElementById("nav-history-count").textContent = String(HISTORY.length);
+    renderHistory();
+  }
+
+  function classifyHistoryRow(r) {
+    if (r.bypassed_detection && r.remediated_detection) return "remediated";
+    if (r.bypassed_detection && !r.remediated_detection) return "bypassed";
+    if (r.after_evasion && r.after_evasion.blocked) return "detected";
+    return "benign";
+  }
+
+  function setHistoryFilter(filter, btn) {
+    HISTORY_FILTER = filter;
+    document.querySelectorAll("#history-filters button").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    renderHistory();
+  }
+
+  function renderHistory() {
+    const q = (document.getElementById("history-search")?.value || "").trim().toLowerCase();
+    const rows = HISTORY.filter((r) => {
+      const outcome = classifyHistoryRow(r);
+      if (HISTORY_FILTER !== "all" && outcome !== HISTORY_FILTER) return false;
+      if (!q) return true;
+      const techName = (r.technique_meta && r.technique_meta.name) || r.technique || "";
+      return (
+        (r.original_payload || "").toLowerCase().includes(q) ||
+        techName.toLowerCase().includes(q)
+      );
+    });
+
+    const tbody = document.getElementById("history-body");
+    if (rows.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="8" class="empty-state">No matching test records found.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = rows
+      .map((r, idx) => {
+        const outcome = classifyHistoryRow(r);
+        const cls =
+          outcome === "remediated"
+            ? "status-ok"
+            : outcome === "bypassed"
+              ? "status-danger"
+              : outcome === "detected"
+                ? "status-warn"
+                : "status-muted";
+        const label =
+          outcome === "remediated"
+            ? "Remediated"
+            : outcome === "bypassed"
+              ? "Bypassed"
+              : outcome === "detected"
+                ? "Detected"
+                : "Benign";
+        const t = new Date((r.timestamp || 0) * 1000).toLocaleTimeString();
+        const techName = (r.technique_meta && r.technique_meta.name) || r.technique || "none";
+        const tunedBlocked = r.remediated ? r.remediated.blocked : r.after_evasion.blocked;
+        return `<tr>
+          <td class="mono">${esc(t)}</td>
+          <td class="mono" title="${esc(r.original_payload)}">${esc((r.original_payload || "").slice(0, 42))}</td>
+          <td>${esc(techName.slice(0, 48))}</td>
+          <td>${r.baseline && r.baseline.blocked ? "Blocked" : "Allowed"}</td>
+          <td>${r.after_evasion && r.after_evasion.blocked ? "Blocked" : "Allowed"}</td>
+          <td class="${tunedBlocked ? "status-ok" : "status-danger"}">${tunedBlocked ? "Blocked" : "Allowed"}</td>
+          <td class="${cls}"><strong>${label}</strong></td>
+          <td><button class="btn-link" onclick="replayHistory(${idx})">Replay</button></td>
+        </tr>`;
+      })
+      .join("");
+    window.__filteredHistory = rows;
+  }
+
+  function replayHistory(idx) {
+    const r = (window.__filteredHistory || [])[idx];
+    if (!r) return;
+    document.getElementById("payload-input").value = r.original_payload || "";
+    document.getElementById("protocol-select").value = r.protocol || "http";
+    if (Array.isArray(r.techniques) && r.techniques.length > 0) {
+      CURRENT_CHAIN = r.techniques.filter((t) => t !== "none");
+    } else if (r.technique && r.technique !== "none") {
+      CURRENT_CHAIN = r.technique.split("+").filter((t) => TECHNIQUES[t]);
+    } else {
+      CURRENT_CHAIN = [];
+    }
+    renderChainBar();
+    switchView("console");
+    runConsoleTest();
+  }
+
+  // -------------------- Export Modal --------------------
+  async function openExportModal() {
+    const res = await fetch(`${API}/api/rules/export-bundle`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ preprocessor_config: getInspectorConfig() }),
+    });
+    const data = await res.json();
+    document.getElementById("export-rules-pre").textContent = data.snort_rules || "";
+    document.getElementById("export-lua-pre").textContent = data.snort_lua || "";
+    document.getElementById("export-modal").classList.add("open");
+  }
+
+  function closeExportModal() {
+    document.getElementById("export-modal").classList.remove("open");
+  }
+
+  async function copyText(id) {
+    const text = document.getElementById(id).textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("Copied to clipboard.");
+    } catch {
+      toast("Copy failed — select text manually.");
+    }
+  }
+
+  // -------------------- Bootstrap --------------------
   (async function init() {
     await loadTechniques();
     await loadPresets();
     await loadRules();
     await loadHistory();
+    runFragSim();
+    runSynSim();
+    runConsoleTest();
   })();
 </script>
 </body>

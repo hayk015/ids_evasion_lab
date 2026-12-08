@@ -1,0 +1,5 @@
+{
+  "name": "IDS/IPS Evasion & Snort Signature Detection Lab",
+  "description": "CEH Module 12 standalone lab to craft payloads, apply evasion techniques, and test naive vs. preprocessor-tuned Snort signature detection.",
+  "requestFramePermissions": []
+}
