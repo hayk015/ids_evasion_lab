@@ -290,6 +290,10 @@
         <span>Audit History</span>
         <span class="nav-count" id="nav-history-count">0</span>
       </button>
+      <button class="nav-btn" data-view="alerts" onclick="switchView('alerts')">
+        <span>Live Snort Alerts</span>
+        <span class="nav-count" id="nav-alerts-count">0</span>
+      </button>
     </nav>
 
     <div class="sidebar-section">
@@ -430,7 +434,11 @@
             <h1 class="page-title">Evasion Coverage &amp; False-Positive Matrix</h1>
             <p class="page-sub">Evaluates every attack preset against all 14 evasion techniques plus a benign traffic corpus using your current Snort 3 inspector settings. Click any cell to inspect it.</p>
           </div>
-          <button class="btn btn-primary" onclick="runMatrix()">Re-run Matrix</button>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <button class="btn btn-secondary btn-sm" onclick="exportMatrixCsv()">Export CSV</button>
+            <button class="btn btn-secondary btn-sm" onclick="exportMatrixJson()">Export JSON</button>
+            <button class="btn btn-primary" onclick="runMatrix()">Re-run Matrix</button>
+          </div>
         </div>
 
         <div class="kpi-strip" id="matrix-kpis">
@@ -713,6 +721,37 @@
           </div>
         </div>
       </section>
+
+      <!-- ==================== VIEW 6: LIVE SNORT ALERTS ==================== -->
+      <section class="view" id="view-alerts">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">Live Docker Snort 3 Alert Feed</h1>
+            <p class="page-sub">Tails live <span class="mono">alert_fast.txt</span> / <span class="mono">fast.log</span> output written by the containerized Snort 3 sensor in <span class="mono">./logs</span>.</p>
+          </div>
+          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+            <label class="inspector-toggle" style="margin:0; padding:6px 10px; gap:8px;">
+              <span>Auto-refresh (5s)</span>
+              <input type="checkbox" id="alerts-autorefresh" onchange="toggleAlertsAutoRefresh()"/>
+            </label>
+            <button class="btn btn-secondary btn-sm" onclick="exportSnortAlertsJson()">Download JSON</button>
+            <button class="btn btn-primary" onclick="loadSnortAlerts()">Refresh Feed</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2 class="panel-title">Container Sensor Alerts</h2>
+              <div class="match-meta" id="alerts-source-meta">Checking ./logs for alert_fast output…</div>
+            </div>
+            <input type="text" id="alerts-search" placeholder="Filter by SID, message, IP, or protocol…" style="width:280px; padding:6px 10px; font-size:12.5px;" oninput="renderSnortAlerts()"/>
+          </div>
+          <div class="panel-body matrix-wrap" id="alerts-table-wrap">
+            <div class="empty-state"><p>Loading live Snort alert feed…</p></div>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 </div>
@@ -726,16 +765,22 @@
     </div>
     <div class="modal-body">
       <div>
-        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; gap:12px;">
           <label class="field-label" style="margin:0;">tuned.rules (Active Signature Set)</label>
-          <button class="btn-link" onclick="copyText('export-rules-pre')">Copy rules</button>
+          <div style="display:flex; gap:12px; align-items:center;">
+            <button class="btn-link" onclick="copyText('export-rules-pre')">Copy rules</button>
+            <button class="btn-link" onclick="downloadPre('export-rules-pre', 'tuned.rules', 'text/plain')">Download .rules</button>
+          </div>
         </div>
         <pre class="code-block" id="export-rules-pre"></pre>
       </div>
       <div>
-        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; gap:12px;">
           <label class="field-label" style="margin:0;">snort.lua (Synced with Current Inspector Toggles)</label>
-          <button class="btn-link" onclick="copyText('export-lua-pre')">Copy snort.lua</button>
+          <div style="display:flex; gap:12px; align-items:center;">
+            <button class="btn-link" onclick="copyText('export-lua-pre')">Copy snort.lua</button>
+            <button class="btn-link" onclick="downloadPre('export-lua-pre', 'snort.lua', 'text/plain')">Download .lua</button>
+          </div>
         </div>
         <pre class="code-block" id="export-lua-pre"></pre>
       </div>
@@ -755,6 +800,9 @@
   let HISTORY = [];
   let CURRENT_CHAIN = ["inline_comment"];
   let LAST_RESULT = null;
+  let LAST_MATRIX = null;
+  let SNORT_ALERTS_STATE = { exists: false, source_file: null, updated_at: null, total_parsed: 0, alerts: [] };
+  let ALERTS_TIMER = null;
   let BUFFER_MODE = "text";
   let HISTORY_FILTER = "all";
   let CURRENT_VIEW = "console";
@@ -765,6 +813,7 @@
     network: "Stream & Rate Lab",
     rules: "Rule Workbench",
     history: "Audit History",
+    alerts: "Live Snort Alerts",
   };
 
   function esc(str) {
@@ -813,6 +862,14 @@
     if (view === "matrix") runMatrix();
     if (view === "rules") loadRules();
     if (view === "history") loadHistory();
+    if (view === "alerts") {
+      loadSnortAlerts();
+    } else if (ALERTS_TIMER) {
+      clearInterval(ALERTS_TIMER);
+      ALERTS_TIMER = null;
+      const box = document.getElementById("alerts-autorefresh");
+      if (box) box.checked = false;
+    }
   }
 
   // -------------------- Init & Data Loaders --------------------
@@ -1099,6 +1156,7 @@
       toast(report.error || "Matrix evaluation failed.");
       return;
     }
+    LAST_MATRIX = report;
     const s = report.summary;
 
     document.getElementById("kpi-total").textContent = String(s.total_tests);
@@ -1656,6 +1714,238 @@
     }
   }
 
+  function downloadFile(filename, content, mimeType = "text/plain;charset=utf-8") {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  function downloadPre(id, filename, mimeType = "text/plain;charset=utf-8") {
+    const text = document.getElementById(id)?.textContent || "";
+    if (!text.trim()) {
+      toast("Nothing to download yet.");
+      return;
+    }
+    downloadFile(filename, text, mimeType);
+    toast(`Downloaded ${filename}.`);
+  }
+
+  function csvCell(value) {
+    let str = String(value ?? "");
+    if (/^[=+\-@\t\r]/.test(str)) {
+      str = `'${str}`;
+    }
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+
+  function exportMatrixJson() {
+    if (!LAST_MATRIX) {
+      toast("Run the coverage matrix first.");
+      return;
+    }
+    downloadFile(
+      "coverage-matrix-report.json",
+      JSON.stringify(LAST_MATRIX, null, 2),
+      "application/json;charset=utf-8"
+    );
+    toast("Downloaded coverage-matrix-report.json.");
+  }
+
+  function exportMatrixCsv() {
+    if (!LAST_MATRIX) {
+      toast("Run the coverage matrix first.");
+      return;
+    }
+    const presetById = new Map((LAST_MATRIX.presets || []).map((p) => [p.id, p]));
+    const techByKey = new Map((LAST_MATRIX.techniques || []).map((t) => [t.key, t.meta]));
+    const header = [
+      "preset_id",
+      "preset_label",
+      "protocol",
+      "attack_class",
+      "technique",
+      "technique_name",
+      "mitre_id",
+      "baseline_blocked",
+      "naive_blocked",
+      "tuned_blocked",
+      "status",
+      "actions_count",
+      "evaded_preview",
+      "normalized_preview",
+      "recommended_fix",
+    ];
+    const rows = [header.join(",")];
+    for (const c of LAST_MATRIX.cells || []) {
+      const p = presetById.get(c.preset_id) || {};
+      const t = techByKey.get(c.technique) || {};
+      rows.push(
+        [
+          c.preset_id,
+          p.label || c.preset_id,
+          p.protocol || "",
+          p.attack_class || "",
+          c.technique,
+          t.name || c.technique,
+          t.mitre_id || "",
+          c.baseline_blocked,
+          c.naive_blocked,
+          c.tuned_blocked,
+          c.status,
+          c.actions_count,
+          c.evaded_preview,
+          c.normalized_preview,
+          c.recommended_fix || "",
+        ]
+          .map(csvCell)
+          .join(",")
+      );
+    }
+    downloadFile(
+      "coverage-matrix-report.csv",
+      rows.join("\n"),
+      "text/csv;charset=utf-8"
+    );
+    toast("Downloaded coverage-matrix-report.csv.");
+  }
+
+  // -------------------- Live Docker Snort Alerts --------------------
+  async function loadSnortAlerts() {
+    try {
+      const res = await fetch(`${API}/api/snort-alerts?limit=150`);
+      const data = await res.json();
+      if (!res.ok) {
+        toast(data.error || "Could not load Snort alerts.");
+        return;
+      }
+      SNORT_ALERTS_STATE = data;
+      document.getElementById("nav-alerts-count").textContent = String(
+        (data.alerts || []).length
+      );
+      renderSnortAlerts();
+    } catch {
+      toast("Failed to fetch /api/snort-alerts.");
+    }
+  }
+
+  function toggleAlertsAutoRefresh() {
+    const enabled = Boolean(document.getElementById("alerts-autorefresh")?.checked);
+    if (ALERTS_TIMER) {
+      clearInterval(ALERTS_TIMER);
+      ALERTS_TIMER = null;
+    }
+    if (enabled) {
+      loadSnortAlerts();
+      ALERTS_TIMER = setInterval(() => {
+        if (CURRENT_VIEW === "alerts") {
+          loadSnortAlerts();
+        }
+      }, 5000);
+      toast("Auto-refreshing Snort alerts every 5s.");
+    }
+  }
+
+  function exportSnortAlertsJson() {
+    if (!SNORT_ALERTS_STATE.alerts || SNORT_ALERTS_STATE.alerts.length === 0) {
+      toast("No live Snort alerts available to download.");
+      return;
+    }
+    downloadFile(
+      "snort-live-alerts.json",
+      JSON.stringify(SNORT_ALERTS_STATE, null, 2),
+      "application/json;charset=utf-8"
+    );
+    toast("Downloaded snort-live-alerts.json.");
+  }
+
+  function renderSnortAlerts() {
+    const metaEl = document.getElementById("alerts-source-meta");
+    const wrap = document.getElementById("alerts-table-wrap");
+    const state = SNORT_ALERTS_STATE;
+
+    if (!state.exists) {
+      metaEl.textContent = "No alert_fast.txt or fast.log found in ./logs yet";
+      wrap.innerHTML = `<div class="empty-state">
+        <p style="font-weight:600; color:var(--text);">Waiting for live Snort 3 sensor output</p>
+        <p style="margin-top:6px;">Start the Docker sensor stack and send probes to populate <span class="mono">./logs/alert_fast.txt</span>:</p>
+        <pre class="code-block" style="text-align:left; max-width:620px; margin:12px auto 0;">docker compose up -d
+node scripts/live-lab-runner.mjs --target http://localhost:8080</pre>
+      </div>`;
+      return;
+    }
+
+    const updated = state.updated_at ? new Date(state.updated_at).toLocaleTimeString() : "—";
+    metaEl.textContent = `Source: logs/${state.source_file} · ${state.total_parsed} alert(s) parsed · Last updated ${updated}`;
+
+    const q = (document.getElementById("alerts-search")?.value || "").trim().toLowerCase();
+    const rows = (state.alerts || []).filter((a) => {
+      if (!q) return true;
+      return (
+        String(a.sid ?? "").includes(q) ||
+        (a.msg || "").toLowerCase().includes(q) ||
+        (a.classification || "").toLowerCase().includes(q) ||
+        (a.protocol || "").toLowerCase().includes(q) ||
+        (a.src || "").toLowerCase().includes(q) ||
+        (a.dst || "").toLowerCase().includes(q)
+      );
+    });
+
+    if (rows.length === 0) {
+      wrap.innerHTML = `<div class="empty-state"><p>${q ? `No Snort alerts match "${esc(q)}".` : "Alert log exists, but no alerts have fired yet."}</p></div>`;
+      return;
+    }
+
+    const bodyHtml = rows
+      .map((a) => {
+        const prioCls =
+          a.priority === 1
+            ? "sev-critical"
+            : a.priority === 2
+              ? "sev-high"
+              : a.priority === 3
+                ? "sev-medium"
+                : "status-muted";
+        const sidText =
+          a.gid !== null && a.sid !== null
+            ? `${a.gid}:${a.sid}:${a.rev ?? 1}`
+            : "—";
+        const flow = a.src && a.dst ? `${a.src} -> ${a.dst}` : "—";
+        return `<tr>
+          <td class="mono">${esc(a.timestamp || "—")}</td>
+          <td class="mono">${esc(sidText)}</td>
+          <td><strong>${esc(a.msg)}</strong></td>
+          <td>${esc(a.classification || "—")}</td>
+          <td class="mono ${prioCls}">${a.priority !== null ? `P${a.priority}` : "—"}</td>
+          <td class="mono">${esc(a.protocol || "—")}</td>
+          <td class="mono">${esc(flow)}</td>
+        </tr>`;
+      })
+      .join("");
+
+    wrap.innerHTML = `
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Timestamp</th>
+            <th>GID:SID:REV</th>
+            <th>Alert Message</th>
+            <th>Classification</th>
+            <th>Priority</th>
+            <th>Proto</th>
+            <th>Source -&gt; Destination</th>
+          </tr>
+        </thead>
+        <tbody>${bodyHtml}</tbody>
+      </table>
+    `;
+  }
+
   // -------------------- Bootstrap --------------------
   (async function init() {
     try {
@@ -1664,6 +1954,7 @@
         loadPresets(),
         loadRules(),
         loadHistory(),
+        loadSnortAlerts(),
       ]);
       await Promise.all([runFragSim(), runSynSim(), runConsoleTest()]);
     } catch (err) {

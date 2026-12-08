@@ -20,6 +20,7 @@ import {
   getEngine,
   getLog,
   parseSnortRuleLine,
+  readSnortAlerts,
   runCoverageMatrix,
   runEvasionTest,
   simulateFragmentation,
@@ -128,6 +129,17 @@ app.get("/api/log", (req: Request, res: Response) => {
   );
   const limit = Number.isFinite(parsed) && parsed > 0 ? parsed : 50;
   res.json({ log: getLog(limit) });
+});
+
+app.get("/api/snort-alerts", (req: Request, res: Response) => {
+  const rawLimit = req.query.limit;
+  const parsed = Number.parseInt(
+    typeof rawLimit === "string" ? rawLimit : "100",
+    10
+  );
+  const limit =
+    Number.isFinite(parsed) && parsed > 0 ? Math.min(500, parsed) : 100;
+  res.json(readSnortAlerts(limit));
 });
 
 // --------------------------------------------------------------- POST

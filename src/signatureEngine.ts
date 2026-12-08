@@ -175,6 +175,28 @@ export class Rule {
     };
   }
 
+  private static escapeSnortString(val: string): string {
+    return val
+      .replace(/\\/g, "\\\\")
+      .replace(/"/g, '\\"')
+      .replace(/;/g, "\\;");
+  }
+
+  private static escapeSnortContent(val: string): string {
+    // Preserve Snort hex byte pipe blocks (|00 00|) while escaping quotes, semicolons, and backslashes outside pipes
+    return val
+      .split(/(\|[0-9a-fA-F\s]+\|)/g)
+      .map((part, idx) =>
+        idx % 2 === 1
+          ? part
+          : part
+              .replace(/\\/g, "\\\\")
+              .replace(/"/g, '\\"')
+              .replace(/;/g, "|3B|")
+      )
+      .join("");
+  }
+
   toSnort(): string {
     const parts: string[] = [];
     if (
@@ -185,16 +207,20 @@ export class Rule {
     }
     if (this.content.length > 0) {
       for (const tok of this.content) {
-        parts.push(`content:"${tok}";${this.nocase ? " nocase;" : ""}`);
+        parts.push(
+          `content:"${Rule.escapeSnortContent(tok)}";${this.nocase ? " nocase;" : ""}`
+        );
       }
     }
     if (this.negated_content.length > 0) {
       for (const tok of this.negated_content) {
-        parts.push(`content:!"${tok}";${this.nocase ? " nocase;" : ""}`);
+        parts.push(
+          `content:!"${Rule.escapeSnortContent(tok)}";${this.nocase ? " nocase;" : ""}`
+        );
       }
     }
     if (this.pcre) {
-      parts.push(`pcre:"${this.pcre}";`);
+      parts.push(`pcre:"${this.pcre.replace(/(?<!\\)"/g, '\\"')}";`);
     }
     if (this.flags) {
       parts.push(`flags:${this.flags};`);
@@ -210,7 +236,8 @@ export class Rule {
     const proto = this.protocol !== "any" ? this.protocol : "ip";
     const destPort = this.protocol === "http" ? "$HTTP_PORTS" : "any";
     const opts = parts.join(" ");
-    return `alert ${proto} any any -> any ${destPort} (msg:"${this.msg}"; ${opts} sid:${this.sid}; rev:${this.rev};)`;
+    const safeMsg = Rule.escapeSnortString(this.msg);
+    return `alert ${proto} any any -> any ${destPort} (msg:"${safeMsg}"; ${opts} sid:${this.sid}; rev:${this.rev};)`;
   }
 }
 
@@ -511,11 +538,11 @@ export function applyEvasion(payload: string, technique: string): string {
     const lines: string[] = [];
     for (let i = 0; i < payload.length; i += chunkSize) {
       const slice = payload.slice(i, i + chunkSize);
-      lines.push(slice.length.toString(16));
+      lines.push(Buffer.byteLength(slice, "utf-8").toString(16));
       lines.push(slice);
     }
     lines.push("0");
-    return lines.join("\r\n") + "\r\n";
+    return lines.join("\r\n") + "\r\n\r\n";
   }
 
   if (technique === "path_traversal_obf") {
@@ -1768,3 +1795,160 @@ export function simulateSynScan(
     summary,
   };
 }
+
+export interface SnortAlertRecord {
+  timestamp: string;
+  gid: number | null;
+  sid: number | null;
+  rev: number | null;
+  msg: string;
+  classification: string | null;
+  priority: number | null;
+  protocol: string | null;
+  src: string | null;
+  dst: string | null;
+  raw: string;
+}
+
+export interface SnortAlertsResponse {
+  exists: boolean;
+  source_file: string | null;
+  updated_at: string | null;
+  total_parsed: number;
+  alerts: SnortAlertRecord[];
+}
+
+const SNORT_ALERT_FILENAMES = ["alert_fast.txt", "fast.log", "alert_fast"] as const;
+const MAX_ALERT_READ_BYTES = 256 * 1024;
+
+export function parseSnortFastLine(line: string): SnortAlertRecord | null {
+  const raw = line.trim();
+  if (!raw) return null;
+
+  // Standard Snort 2 / Snort 3 alert_fast format:
+  // 04/15-14:22:10.123456 [**] [1:1000013:3] "Msg" [**] [Classification: ...] [Priority: 1] {TCP} src -> dst
+  const mainMatch = raw.match(
+    /^(\S+)\s+\[\*\*\]\s+\[(\d+):(\d+):(\d+)\]\s+(?:"([^"]+)"|(.+?))\s+\[\*\*\]\s*(.*)$/
+  );
+  if (!mainMatch) {
+    return {
+      timestamp: "",
+      gid: null,
+      sid: null,
+      rev: null,
+      msg: raw,
+      classification: null,
+      priority: null,
+      protocol: null,
+      src: null,
+      dst: null,
+      raw,
+    };
+  }
+
+  const timestamp = mainMatch[1];
+  const gid = Number.parseInt(mainMatch[2], 10);
+  const sid = Number.parseInt(mainMatch[3], 10);
+  const rev = Number.parseInt(mainMatch[4], 10);
+  const msg = (mainMatch[5] ?? mainMatch[6] ?? "").trim();
+  const tail = mainMatch[7] ?? "";
+
+  const classMatch = tail.match(/\[Classification:\s*([^\]]+)\]/i);
+  const prioMatch = tail.match(/\[Priority:\s*(\d+)\]/i);
+  const protoMatch = tail.match(/\{([^}]+)\}\s*(\S+)\s*->\s*(\S+)/);
+
+  return {
+    timestamp,
+    gid: Number.isFinite(gid) ? gid : null,
+    sid: Number.isFinite(sid) ? sid : null,
+    rev: Number.isFinite(rev) ? rev : null,
+    msg,
+    classification: classMatch ? classMatch[1].trim() : null,
+    priority: prioMatch ? Number.parseInt(prioMatch[1], 10) : null,
+    protocol: protoMatch ? protoMatch[1].trim() : null,
+    src: protoMatch ? protoMatch[2].trim() : null,
+    dst: protoMatch ? protoMatch[3].trim() : null,
+    raw,
+  };
+}
+
+export function readSnortAlerts(limit: number = 100): SnortAlertsResponse {
+  const safeLimit = Math.max(1, Math.min(500, Math.floor(limit || 100)));
+  const baseDir = path.resolve(getLogDir());
+
+  let chosenPath: string | null = null;
+  let chosenName: string | null = null;
+  let chosenStat: fs.Stats | null = null;
+
+  for (const fileName of SNORT_ALERT_FILENAMES) {
+    const candidate = path.resolve(baseDir, fileName);
+    if (!candidate.startsWith(baseDir + path.sep)) {
+      continue;
+    }
+    try {
+      const stat = fs.statSync(candidate);
+      if (stat.isFile()) {
+        if (!chosenStat || stat.mtimeMs > chosenStat.mtimeMs) {
+          chosenPath = candidate;
+          chosenName = fileName;
+          chosenStat = stat;
+        }
+      }
+    } catch {
+      // candidate does not exist
+    }
+  }
+
+  if (!chosenPath || !chosenName || !chosenStat) {
+    return {
+      exists: false,
+      source_file: null,
+      updated_at: null,
+      total_parsed: 0,
+      alerts: [],
+    };
+  }
+
+  let text = "";
+  try {
+    const fileSize = chosenStat.size;
+    const readLength = Math.min(fileSize, MAX_ALERT_READ_BYTES);
+    const startOffset = Math.max(0, fileSize - readLength);
+    const buf = Buffer.alloc(readLength);
+    const fd = fs.openSync(chosenPath, "r");
+    try {
+      fs.readSync(fd, buf, 0, readLength, startOffset);
+    } finally {
+      fs.closeSync(fd);
+    }
+    text = buf.toString("utf-8");
+    if (startOffset > 0) {
+      // Drop partial leading line if we started reading mid-file
+      const firstNl = text.indexOf("\n");
+      text = firstNl >= 0 ? text.slice(firstNl + 1) : "";
+    }
+  } catch {
+    return {
+      exists: false,
+      source_file: chosenName,
+      updated_at: chosenStat.mtime.toISOString(),
+      total_parsed: 0,
+      alerts: [],
+    };
+  }
+
+  const parsed = text
+    .split(/\r?\n/)
+    .map((line) => parseSnortFastLine(line))
+    .filter((rec): rec is SnortAlertRecord => rec !== null);
+
+  const newestFirst = parsed.reverse();
+  return {
+    exists: true,
+    source_file: chosenName,
+    updated_at: chosenStat.mtime.toISOString(),
+    total_parsed: newestFirst.length,
+    alerts: newestFirst.slice(0, safeLimit),
+  };
+}
+

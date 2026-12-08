@@ -68,31 +68,65 @@ function safePercentDecode(input: string): string {
 }
 
 function decodeChunkedBody(input: string): string | null {
-  // Detects HTTP/1.1 chunked framing like: 4\r\ncmd.\r\n3\r\nexe\r\n0\r\n\r\n
-  const normalizedLineEndings = input.replace(/\r\n/g, "\n");
-  if (!/^[0-9a-fA-F]+\n[\s\S]*\n0\n?$/.test(normalizedLineEndings.trim())) {
-    return null;
+  // Byte-accurate HTTP/1.1 chunked transfer-encoding parser (handles embedded newlines inside chunks)
+  const buf = Buffer.from(input, "utf-8");
+  let offset = 0;
+
+  // Skip optional leading whitespace before first chunk size
+  while (offset < buf.length && (buf[offset] === 0x20 || buf[offset] === 0x09)) {
+    offset += 1;
   }
-  const lines = normalizedLineEndings.trim().split("\n");
-  const chunks: string[] = [];
-  let i = 0;
-  while (i < lines.length) {
-    const sizeHex = lines[i].trim().split(";")[0];
+
+  const chunks: Buffer[] = [];
+  let sawTerminator = false;
+
+  while (offset < buf.length) {
+    const lfIdx = buf.indexOf(0x0a, offset);
+    if (lfIdx === -1) {
+      return null;
+    }
+    const lineEnd = lfIdx > offset && buf[lfIdx - 1] === 0x0d ? lfIdx - 1 : lfIdx;
+    const headerLine = buf.subarray(offset, lineEnd).toString("ascii").trim();
+    const sizeHex = headerLine.split(";")[0].trim();
     if (!/^[0-9a-fA-F]+$/.test(sizeHex)) {
       return null;
     }
-    const size = parseInt(sizeHex, 16);
-    if (size === 0) {
-      break;
-    }
-    i += 1;
-    if (i >= lines.length) {
+
+    const chunkSize = parseInt(sizeHex, 16);
+    if (!Number.isSafeInteger(chunkSize) || chunkSize < 0) {
       return null;
     }
-    chunks.push(lines[i]);
-    i += 1;
+
+    offset = lfIdx + 1;
+
+    if (chunkSize === 0) {
+      sawTerminator = true;
+      break;
+    }
+
+    if (offset + chunkSize > buf.length) {
+      return null;
+    }
+
+    chunks.push(buf.subarray(offset, offset + chunkSize));
+    offset += chunkSize;
+
+    // Consume trailing CRLF or LF after chunk payload
+    if (offset < buf.length && buf[offset] === 0x0d) {
+      offset += 1;
+    }
+    if (offset < buf.length && buf[offset] === 0x0a) {
+      offset += 1;
+    } else {
+      return null;
+    }
   }
-  return chunks.length > 0 ? chunks.join("") : null;
+
+  if (!sawTerminator || chunks.length === 0) {
+    return null;
+  }
+
+  return Buffer.concat(chunks).toString("utf-8");
 }
 
 function canonicalizePathSegments(input: string): string {

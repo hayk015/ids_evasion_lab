@@ -19,6 +19,7 @@ import {
   PRESET_PAYLOADS,
   SignatureEngine,
   decodeSnortContent,
+  parseSnortFastLine,
   parseSnortRuleLine,
   resetEngineState,
   runCoverageMatrix,
@@ -93,11 +94,17 @@ describe("PreprocessorPipeline", () => {
     assert.ok(actions.some((a) => a.includes("percent-decoded")));
   });
 
-  it("decodes HTTP/1.1 chunked transfer bodies", () => {
-    const chunked = "4\r\ncmd.\r\n3\r\nexe\r\n0\r\n";
+  it("decodes HTTP/1.1 chunked transfer bodies including embedded newlines and chunk extensions", () => {
+    const chunked = "4\r\ncmd.\r\n3\r\nexe\r\n0\r\n\r\n";
     const [norm, actions] = pipe.process(chunked, "http");
     assert.equal(norm, "cmd.exe");
     assert.ok(actions.some((a) => a.includes("chunked")));
+
+    // 11 bytes: "UNION\nSELEC" (includes an embedded newline) + 1 byte: "T"
+    const multilineChunked = "b;ext=1\r\nUNION\nSELEC\r\n1\r\nT\r\n0\r\n\r\n";
+    const [mlNorm, mlActions] = pipe.process(multilineChunked, "http");
+    assert.equal(mlNorm, "UNION SELECT");
+    assert.ok(mlActions.some((a) => a.includes("chunked")));
   });
 
   it("normalizes Unicode homoglyphs to ASCII", () => {
@@ -265,6 +272,42 @@ describe("SignatureEngine & Simulators", () => {
       assert.equal(eng.deleteRule(csRule.sid), true);
       assert.equal(eng.deleteRule(icmpRule.sid), true);
     }
+  });
+
+  it("escapes quotes and semicolons in exported Snort rules while preserving hex pipes", () => {
+    const eng = new SignatureEngine();
+    const created = eng.addRule(
+      'CUSTOM "QUOTED"; ALERT',
+      ['"admin";', "|00 00|"],
+      "http",
+      "high"
+    );
+    try {
+      const exported = eng.exportSnortRules();
+      const line = exported
+        .split("\n")
+        .find((l) => l.includes(`sid:${created.sid};`));
+      assert.ok(line !== undefined);
+      assert.ok(line.includes('msg:"CUSTOM \\"QUOTED\\"\\; ALERT";'));
+      assert.ok(line.includes('content:"\\"admin\\"|3B|";'));
+      assert.ok(line.includes('content:"|00 00|";'));
+    } finally {
+      assert.equal(eng.deleteRule(created.sid), true);
+    }
+  });
+
+  it("defeats chained unicode_case + chunked_transfer multi-byte UTF-8 payloads", () => {
+    const res = runEvasionTest(
+      "' UNION SELECT username, password FROM users-- -",
+      ["unicode_case", "chunked_transfer"],
+      "http",
+      "utf8-chunk-test",
+      false,
+      undefined,
+      { recordLog: false, incrementHits: false }
+    );
+    assert.equal(res.bypassed_detection, true);
+    assert.equal(res.remediated_detection, true);
   });
 
   it("parses and matches imported Snort PCRE rules", () => {
@@ -518,5 +561,63 @@ describe("Express REST API Integration", () => {
 
     await post("/api/rules/delete", { sid: anomRule.sid });
     await post("/api/rules/delete", { sid: threshRule.sid });
+  });
+
+  it("tails and parses live Snort alert_fast logs via GET /api/snort-alerts", async () => {
+    // Initially no alert_fast.txt in temporary IDS_LOG_DIR
+    const emptyRes = await fetch(`${baseUrl}/api/snort-alerts`);
+    assert.equal(emptyRes.status, 200);
+    const emptyData = (await emptyRes.json()) as {
+      exists: boolean;
+      alerts: unknown[];
+    };
+    assert.equal(emptyData.exists, false);
+    assert.deepEqual(emptyData.alerts, []);
+
+    const sampleLog = [
+      '04/15-14:22:10.123456 [**] [1:1000013:3] "[TUNED] LFI /etc/passwd via Normalized URI Buffer" [**] [Classification: Web Application Attack] [Priority: 1] {TCP} 172.28.0.1:54321 -> 172.28.0.20:80',
+      '04/15-14:22:11.654321 [**] [1:1000011:2] [TUNED] High-Rate TCP SYN Scan Detected [**] [Classification: Attempted Information Leak] [Priority: 2] {TCP} 172.28.0.1:49152 -> 172.28.0.20:22',
+    ].join("\n");
+
+    const alertFile = path.join(testLogDir, "alert_fast.txt");
+    fs.writeFileSync(alertFile, sampleLog + "\n", "utf-8");
+
+    try {
+      const parsedSingle = parseSnortFastLine(sampleLog.split("\n")[0]);
+      assert.ok(parsedSingle !== null);
+      assert.equal(parsedSingle.sid, 1000013);
+      assert.equal(parsedSingle.priority, 1);
+
+      const liveRes = await fetch(`${baseUrl}/api/snort-alerts?limit=10`);
+      assert.equal(liveRes.status, 200);
+      const liveData = (await liveRes.json()) as {
+        exists: boolean;
+        source_file: string;
+        total_parsed: number;
+        alerts: Array<{
+          sid: number;
+          rev: number;
+          msg: string;
+          classification: string;
+          priority: number;
+          protocol: string;
+          src: string;
+          dst: string;
+        }>;
+      };
+      assert.equal(liveData.exists, true);
+      assert.equal(liveData.source_file, "alert_fast.txt");
+      assert.equal(liveData.total_parsed, 2);
+      // Newest first
+      assert.equal(liveData.alerts[0].sid, 1000011);
+      assert.equal(liveData.alerts[0].priority, 2);
+      assert.equal(liveData.alerts[1].sid, 1000013);
+      assert.equal(liveData.alerts[1].rev, 3);
+      assert.equal(liveData.alerts[1].protocol, "TCP");
+      assert.equal(liveData.alerts[1].src, "172.28.0.1:54321");
+      assert.equal(liveData.alerts[1].dst, "172.28.0.20:80");
+    } finally {
+      fs.rmSync(alertFile, { force: true });
+    }
   });
 });
