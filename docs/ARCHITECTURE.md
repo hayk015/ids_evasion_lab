@@ -2,7 +2,7 @@
 
 This lab implements a dual-mode Detection Engineering testbed for **CEH Module 12 (Evading IDS, Firewalls, and Honeypots)**:
 
-1. **Detection Engineering Workbench (`server.ts`, `src/`, `frontend/index.html`)**: Node.js 22 + TypeScript Express server and 5-view web console for chained multi-layer evasion testing, toggleable Snort 3 inspector analysis, 98-cell coverage matrices, benign false-positive verification, stream/SYN simulators, and PCRE/Snort rule authoring.
+1. **Detection Engineering Workbench (`server.ts`, `src/`, `frontend/index.html`)**: Node.js 22 + TypeScript Express server and 6-view web console for chained multi-layer evasion testing, toggleable Snort 3 inspector analysis, 98-cell coverage matrices, benign false-positive verification, stream/SYN simulators, PCRE/Snort rule authoring, and live Snort alert tailing.
 2. **Live Network Topology (`docker-compose.yml`, `snort_rules/`)**: Optional containerized or VM-based inline Snort 3 / Suricata sensor inspecting traffic between an attacker host (Kali Linux) and a victim web server.
 
 ---
@@ -63,7 +63,7 @@ flowchart LR
 
 | Method | Endpoint | Purpose |
 | :--- | :--- | :--- |
-| `GET` | `/` | Serves the 5-view Detection Engineering Workbench (`frontend/index.html`) |
+| `GET` | `/` | Serves the 6-view Detection Engineering Workbench (`frontend/index.html`) |
 | `GET` | `/api/health` | Returns service health and active rule count |
 | `GET` | `/api/rules` | Lists active built-in and custom rules with hit counts |
 | `GET` | `/api/rules/export` | Exports active rules in Snort 3 syntax and default `snort.lua` |
@@ -74,6 +74,7 @@ flowchart LR
 | `GET` | `/api/techniques` | Lists all 14 evasion techniques (+ baseline) with MITRE ATT&CK IDs |
 | `GET` | `/api/presets` | Lists built-in attack presets and the 5-sample benign precision corpus |
 | `GET` | `/api/log?limit=60` | Returns recent test history from `logs/test_history.json` |
+| `GET` | `/api/snort-alerts?limit=100` | Tails and parses live Snort `alert_fast` / `fast.log` output from `./logs` |
 | `POST` | `/api/test` | Executes 3-stage evaluation for single or chained evasions + pipeline trace |
 | `POST` | `/api/matrix` | Runs full 98-cell coverage matrix + benign false-positive precision check |
 | `POST` | `/api/simulate/fragments` | Simulates IP/TCP packet fragmentation and `stream_ip` reassembly |

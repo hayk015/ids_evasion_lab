@@ -49,7 +49,7 @@ flowchart TD
 │   ├── preprocessors.ts       <- Multi-pass fixed-point Snort 3 inspector pipeline
 │   └── signatureEngine.ts     <- Signature/PCRE engine, 14 evasions, matrix & simulators
 ├── frontend/
-│   └── index.html             <- 5-view Detection Engineering Workbench UI
+│   └── index.html             <- 6-view Detection Engineering Workbench UI
 ├── tests/
 │   └── engine.test.ts         <- Automated Node.js unit & Express API test suite
 ├── snort_rules/
