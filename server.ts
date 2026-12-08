@@ -37,6 +37,14 @@ const app = express();
 
 app.use(express.json({ limit: "1mb" }));
 
+app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+  if (err instanceof SyntaxError && "body" in err) {
+    res.status(400).json({ error: "Invalid JSON request body." });
+    return;
+  }
+  next(err);
+});
+
 app.use((req: Request, res: Response, next: NextFunction) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
@@ -82,6 +90,15 @@ app.get(["/", "/index.html"], (_req: Request, res: Response) => {
   res.sendFile(path.join(FRONTEND_DIR, "index.html"));
 });
 
+app.get("/api/health", (_req: Request, res: Response) => {
+  const engine = getEngine();
+  res.json({
+    status: "ok",
+    rules: engine.rules.length,
+    uptime_sec: Math.round(process.uptime()),
+  });
+});
+
 app.get("/api/rules", (_req: Request, res: Response) => {
   const engine = getEngine();
   res.json({ count: engine.rules.length, rules: engine.listRules() });
@@ -119,6 +136,8 @@ app.post("/api/test", (req: Request, res: Response) => {
   const payload = String(body.payload ?? "").trim();
   const protocol = String(body.protocol ?? "http").trim().toLowerCase();
   const synFlag = Boolean(body.syn_flag ?? false);
+  const recordLog =
+    typeof body.record_log === "boolean" ? body.record_log : true;
   const srcKey = String(body.src_key ?? "lab-client");
   const preprocessorConfig = parsePreprocessorConfig(body.preprocessor_config);
 
@@ -140,7 +159,8 @@ app.post("/api/test", (req: Request, res: Response) => {
     protocol,
     srcKey,
     synFlag,
-    preprocessorConfig
+    preprocessorConfig,
+    { recordLog }
   );
   res.json(result);
 });

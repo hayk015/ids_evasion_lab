@@ -17,9 +17,10 @@ All hosts sit on the same isolated internal/host-only network segment.
 ```bash
 docker compose up -d
 docker logs -f snort3_sensor
+node scripts/live-lab-runner.mjs --target http://localhost:8080
 ```
 
-This starts `victim-server` (port `8080`) and `snort3-sensor` loading `snort_rules/snort.lua` and `snort_rules/tuned.rules`.
+This starts `workbench` (port `3000`), `victim-server` (port `8080`), and `snort3-sensor` loading `snort_rules/snort.lua` and `snort_rules/tuned.rules`.
 
 ## 3. Option B: Install Suricata or Snort 3 on Ubuntu Sensor VM
 
@@ -105,4 +106,4 @@ Reload Snort 3 with hardened rules and active inspectors (`stream_ip`, `stream_t
 sudo snort -c snort_rules/snort.lua -R snort_rules/tuned.rules -i <interface> -A alert_fast
 ```
 
-Re-run Step 5 and confirm alerts are restored. You can mirror the exact same before/after inspector behavior locally in the browser workbench (`npm run dev` -> `http://localhost:3000/`) and verify it programmatically with `npm test`.
+Re-run Step 5 and confirm alerts are restored. You can mirror the exact same before/after inspector behavior locally in the browser workbench (`npm run dev` -> `http://localhost:3000/`), run the CLI audit (`node scripts/live-lab-runner.mjs --workbench http://localhost:3000`), and verify it programmatically with `npm test`.

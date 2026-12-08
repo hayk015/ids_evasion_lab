@@ -25,30 +25,48 @@ Traditional IDS labs only test one static obfuscation at a time against black-bo
 ├── server.ts                  <- Express REST API + static workbench server (port 3000)
 ├── src/
 │   ├── preprocessors.ts       <- Multi-pass fixed-point Snort 3 inspector pipeline
-│   └── signatureEngine.ts     <- Signature/PCRE engine, 14 evasions, matrix & network simulators
+│   └── signatureEngine.ts     <- Signature/PCRE engine, 14 evasions, matrix & simulators
 ├── frontend/
 │   └── index.html             <- 5-view Detection Engineering Workbench UI
+├── tests/
+│   └── engine.test.ts         <- Automated Node.js unit & Express API test suite
+├── scripts/
+│   └── live-lab-runner.mjs    <- CLI workbench audit & live HTTP probe runner
 ├── snort_rules/               <- Reference Snort 3 naive/tuned rules & snort.lua
+├── docs/                      <- Architecture, evaluation matrix, deliverables & VM guides
 ├── logs/                      <- Persistent test history & custom rules store
-└── docker-compose.yml         <- Optional containerized Victim + Snort 3 sensor topology
+├── Dockerfile                 <- Node 22 container image for the workbench
+└── docker-compose.yml         <- Optional Workbench + Victim + Snort 3 sensor topology
 ```
 
 ---
 
 ## Quick Start
 
+Requires **Node.js >= 22.18.0** (for native TypeScript execution with `npm start`).
+
 ```bash
 npm install
-npm run dev
+npm run dev      # or: npm start
 ```
 
 Open **`http://localhost:3000/`**.
+
+### Verification, CLI Runner & Docker
+
+```bash
+npm run build                                            # TypeScript check (tsc --noEmit)
+npm test                                                 # Run 22 unit & Express API tests
+node scripts/live-lab-runner.mjs --workbench http://localhost:3000
+docker compose up -d                                     # Start workbench + victim + Snort 3 sensor
+```
 
 ### REST API Endpoints
 
 | Method | Endpoint | Purpose |
 | :--- | :--- | :--- |
 | `GET` | `/` | Detection Engineering Workbench UI |
+| `GET` | `/api/health` | Service health status and active rule count |
 | `GET` | `/api/rules` | List active built-in and custom rules with hit counts |
 | `GET` | `/api/rules/export` | Export active rules in Snort 3 syntax + `snort.lua` |
 | `POST` | `/api/rules/export-bundle` | Export `tuned.rules` + `snort.lua` synced with inspector toggles |

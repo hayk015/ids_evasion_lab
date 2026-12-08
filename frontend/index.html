@@ -1095,6 +1095,10 @@
       body: JSON.stringify({ preprocessor_config: getInspectorConfig() }),
     });
     const report = await res.json();
+    if (!res.ok) {
+      toast(report.error || "Matrix evaluation failed.");
+      return;
+    }
     const s = report.summary;
 
     document.getElementById("kpi-total").textContent = String(s.total_tests);
@@ -1311,6 +1315,10 @@
       body: JSON.stringify({ packet_count, interval_ms, threshold_count, threshold_window_sec }),
     });
     const data = await res.json();
+    if (!res.ok) {
+      toast(data.error || "SYN scan simulation failed.");
+      return;
+    }
 
     document.getElementById("syn-output").innerHTML = `
       <div class="verdict-bar ${data.tuned_alert_count > 0 ? "ok" : "warn"}">
@@ -1501,11 +1509,16 @@
   }
 
   async function deleteRule(sid) {
-    await fetch(`${API}/api/rules/delete`, {
+    const res = await fetch(`${API}/api/rules/delete`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ sid }),
     });
+    const data = await res.json();
+    if (!res.ok) {
+      toast(data.error || "Failed to remove rule.");
+      return;
+    }
     toast(`Removed custom rule sid:${sid}.`);
     loadRules();
   }
@@ -1614,6 +1627,10 @@
       body: JSON.stringify({ preprocessor_config: getInspectorConfig() }),
     });
     const data = await res.json();
+    if (!res.ok) {
+      toast(data.error || "Failed to export Snort bundle.");
+      return;
+    }
     document.getElementById("export-rules-pre").textContent = data.snort_rules || "";
     document.getElementById("export-lua-pre").textContent = data.snort_lua || "";
     document.getElementById("export-modal").classList.add("open");
@@ -1622,6 +1639,12 @@
   function closeExportModal() {
     document.getElementById("export-modal").classList.remove("open");
   }
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && document.getElementById("export-modal").classList.contains("open")) {
+      closeExportModal();
+    }
+  });
 
   async function copyText(id) {
     const text = document.getElementById(id).textContent;

@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import type { AddressInfo } from "node:net";
 import type http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { createApp } from "../server.ts";
@@ -19,12 +20,33 @@ import {
   SignatureEngine,
   decodeSnortContent,
   parseSnortRuleLine,
+  resetEngineState,
   runCoverageMatrix,
   runEvasionTest,
   simulateFragmentation,
   simulateSynScan,
   validatePcre,
 } from "../src/signatureEngine.ts";
+
+let testLogDir: string;
+let prevLogDir: string | undefined;
+
+before(() => {
+  prevLogDir = process.env.IDS_LOG_DIR;
+  testLogDir = fs.mkdtempSync(path.join(os.tmpdir(), "ids-evasion-lab-tests-"));
+  process.env.IDS_LOG_DIR = testLogDir;
+  resetEngineState();
+});
+
+after(() => {
+  resetEngineState();
+  if (prevLogDir === undefined) {
+    delete process.env.IDS_LOG_DIR;
+  } else {
+    process.env.IDS_LOG_DIR = prevLogDir;
+  }
+  fs.rmSync(testLogDir, { recursive: true, force: true });
+});
 
 describe("PreprocessorPipeline", () => {
   const pipe = new PreprocessorPipeline();
@@ -315,11 +337,17 @@ describe("Express REST API Integration", () => {
     });
   });
 
-  it("serves the web workbench HTML and metadata endpoints", async () => {
+  it("serves the web workbench HTML, health, and metadata endpoints", async () => {
     const htmlRes = await fetch(`${baseUrl}/`);
     assert.equal(htmlRes.status, 200);
     const html = await htmlRes.text();
     assert.ok(html.includes("IDS/IPS Evasion"));
+
+    const healthRes = await fetch(`${baseUrl}/api/health`);
+    assert.equal(healthRes.status, 200);
+    const health = (await healthRes.json()) as { status: string; rules: number };
+    assert.equal(health.status, "ok");
+    assert.ok(health.rules >= 10);
 
     const rulesRes = await fetch(`${baseUrl}/api/rules`);
     const rules = (await rulesRes.json()) as { count: number };
@@ -328,6 +356,36 @@ describe("Express REST API Integration", () => {
     const techRes = await fetch(`${baseUrl}/api/techniques`);
     const techs = (await techRes.json()) as { techniques: Record<string, unknown> };
     assert.equal(Object.keys(techs.techniques).length, 15);
+  });
+
+  it("rejects malformed JSON bodies cleanly and supports record_log=false", async () => {
+    const badJson = await fetch(`${baseUrl}/api/test`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{bad-json",
+    });
+    assert.equal(badJson.status, 400);
+    const badData = (await badJson.json()) as { error: string };
+    assert.equal(badData.error, "Invalid JSON request body.");
+
+    const beforeLog = (await (await fetch(`${baseUrl}/api/log`)).json()) as {
+      log: unknown[];
+    };
+    const res = await fetch(`${baseUrl}/api/test`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        payload: "GET /etc/passwd HTTP/1.1",
+        technique: "http_encoding",
+        protocol: "http",
+        record_log: false,
+      }),
+    });
+    assert.equal(res.status, 200);
+    const afterLog = (await (await fetch(`${baseUrl}/api/log`)).json()) as {
+      log: unknown[];
+    };
+    assert.equal(afterLog.log.length, beforeLog.log.length);
   });
 
   it("executes /api/test, /api/matrix, /api/simulate/*, and rule import/delete", async () => {

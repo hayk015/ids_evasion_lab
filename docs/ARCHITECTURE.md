@@ -55,6 +55,7 @@ flowchart LR
 - **`snort_rules/naive.rules`**: Baseline raw `content`, `flags:S`, and `dsize:>64` rules vulnerable to encoding, fragmentation, and rate manipulation.
 - **`snort_rules/tuned.rules`**: Hardened rules using `detection_filter`, `http_uri:path`, `http_client_body`, and `stream_ip` defragmentation.
 - **`snort_rules/snort.lua`**: Snort 3 inspector configuration enabling `stream_ip`, `stream_tcp`, and `http_inspect`.
+- **`scripts/live-lab-runner.mjs`**: Zero-dependency Node.js CLI for auditing the Workbench API (`--workbench`) or dispatching HTTP probes against the live sensor (`--target`).
 
 ---
 
@@ -63,6 +64,7 @@ flowchart LR
 | Method | Endpoint | Purpose |
 | :--- | :--- | :--- |
 | `GET` | `/` | Serves the 5-view Detection Engineering Workbench (`frontend/index.html`) |
+| `GET` | `/api/health` | Returns service health and active rule count |
 | `GET` | `/api/rules` | Lists active built-in and custom rules with hit counts |
 | `GET` | `/api/rules/export` | Exports active rules in Snort 3 syntax and default `snort.lua` |
 | `POST` | `/api/rules/export-bundle` | Exports `tuned.rules` + `snort.lua` synced with active inspector toggles |

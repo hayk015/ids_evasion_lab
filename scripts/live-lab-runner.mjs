@@ -56,6 +56,13 @@ function sendRawHttpProbe(targetUrl, method, rawPath, headers = {}, body = "") {
 
 async function runWorkbenchAudit(baseUrl) {
   console.log(`\n[Workbench Audit] Target: ${baseUrl}\n`);
+  const healthRes = await fetch(`${baseUrl}/api/health`);
+  if (!healthRes.ok) {
+    throw new Error(`GET /api/health failed with HTTP ${healthRes.status}`);
+  }
+  const health = await healthRes.json();
+  console.log(`Health Status         : ${health.status} (${health.rules} active rules)`);
+
   const matrixRes = await fetch(`${baseUrl}/api/matrix`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -80,6 +87,7 @@ async function runWorkbenchAudit(baseUrl) {
       payload: "' UNION SELECT username, password FROM users-- -",
       techniques: ["inline_comment", "double_url_encode", "chunked_transfer"],
       protocol: "http",
+      record_log: false,
     }),
   });
   const chain = await chainRes.json();

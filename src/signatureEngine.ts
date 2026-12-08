@@ -23,9 +23,19 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const BASE_DIR = path.dirname(__dirname);
-const LOG_DIR = path.join(BASE_DIR, "logs");
-const RULES_STORE_PATH = path.join(LOG_DIR, "custom_rules.json");
-const TEST_LOG_PATH = path.join(LOG_DIR, "test_history.json");
+function getLogDir(): string {
+  return process.env.IDS_LOG_DIR
+    ? path.resolve(process.env.IDS_LOG_DIR)
+    : path.join(BASE_DIR, "logs");
+}
+
+function getRulesStorePath(): string {
+  return path.join(getLogDir(), "custom_rules.json");
+}
+
+function getTestLogPath(): string {
+  return path.join(getLogDir(), "test_history.json");
+}
 
 let sidCounter = 1000001;
 function nextSid(): number {
@@ -830,13 +840,18 @@ export class SignatureEngine {
   }
 
   private loadCustom(): void {
-    if (fs.existsSync(RULES_STORE_PATH)) {
+    const rulesPath = getRulesStorePath();
+    if (fs.existsSync(rulesPath)) {
       try {
-        const raw = fs.readFileSync(RULES_STORE_PATH, "utf-8");
+        const raw = fs.readFileSync(rulesPath, "utf-8");
         const parsed = JSON.parse(raw) as Partial<RuleData>[];
         if (Array.isArray(parsed)) {
           for (const r of parsed) {
-            if (typeof r.sid === "number" && typeof r.msg === "string") {
+            if (
+              typeof r.sid === "number" &&
+              typeof r.msg === "string" &&
+              !this.rules.some((existing) => existing.sid === r.sid)
+            ) {
               this.rules.push(new Rule({ ...r, sid: r.sid, msg: r.msg }));
               if (r.sid >= sidCounter) {
                 sidCounter = r.sid + 1;
@@ -852,12 +867,12 @@ export class SignatureEngine {
 
   private persistCustom(): void {
     try {
-      fs.mkdirSync(LOG_DIR, { recursive: true });
+      fs.mkdirSync(getLogDir(), { recursive: true });
       const customRules = this.rules
         .filter((r) => r.custom)
         .map((r) => r.toDict());
       fs.writeFileSync(
-        RULES_STORE_PATH,
+        getRulesStorePath(),
         JSON.stringify(customRules, null, 2),
         "utf-8"
       );
@@ -1167,6 +1182,11 @@ export class SignatureEngine {
 let engineInstance: SignatureEngine | null = null;
 let memoryHistory: EvasionTestResult[] | null = null;
 
+export function resetEngineState(): void {
+  engineInstance = null;
+  memoryHistory = null;
+}
+
 export function getEngine(): SignatureEngine {
   if (engineInstance === null) {
     engineInstance = new SignatureEngine();
@@ -1178,12 +1198,13 @@ function loadHistoryFromDisk(): EvasionTestResult[] {
   if (memoryHistory !== null) {
     return memoryHistory;
   }
-  if (!fs.existsSync(TEST_LOG_PATH)) {
+  const logPath = getTestLogPath();
+  if (!fs.existsSync(logPath)) {
     memoryHistory = [];
     return memoryHistory;
   }
   try {
-    const raw = fs.readFileSync(TEST_LOG_PATH, "utf-8");
+    const raw = fs.readFileSync(logPath, "utf-8");
     const parsed = JSON.parse(raw);
     memoryHistory = Array.isArray(parsed) ? (parsed as EvasionTestResult[]) : [];
   } catch {
@@ -1199,8 +1220,8 @@ function appendLog(entry: EvasionTestResult, limit: number = 200): void {
     history.length = limit;
   }
   try {
-    fs.mkdirSync(LOG_DIR, { recursive: true });
-    fs.writeFileSync(TEST_LOG_PATH, JSON.stringify(history, null, 2), "utf-8");
+    fs.mkdirSync(getLogDir(), { recursive: true });
+    fs.writeFileSync(getTestLogPath(), JSON.stringify(history, null, 2), "utf-8");
   } catch {
     // keep in-memory history
   }
