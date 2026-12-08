@@ -5,8 +5,10 @@
  */
 
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import type { AddressInfo } from "node:net";
 import type http from "node:http";
+import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { createApp } from "../server.ts";
 import { PreprocessorPipeline } from "../src/preprocessors.ts";
@@ -15,11 +17,13 @@ import {
   EVASION_TECHNIQUES,
   PRESET_PAYLOADS,
   SignatureEngine,
+  decodeSnortContent,
   parseSnortRuleLine,
   runCoverageMatrix,
   runEvasionTest,
   simulateFragmentation,
   simulateSynScan,
+  validatePcre,
 } from "../src/signatureEngine.ts";
 
 describe("PreprocessorPipeline", () => {
@@ -145,6 +149,102 @@ describe("SignatureEngine & Simulators", () => {
     assert.ok(matches.some((m) => m.sid === 1000009));
   });
 
+  it("does not trigger TCP SYN scan threshold across 6 consecutive TCP evasion runs with synFlag=false", () => {
+    for (let i = 0; i < 6; i++) {
+      const res = runEvasionTest(
+        "; cat /etc/passwd",
+        "base64_pipe",
+        "tcp",
+        "tcp-nosyn-regression",
+        false,
+        undefined,
+        { recordLog: false, incrementHits: false }
+      );
+      assert.equal(res.baseline.blocked, true);
+      assert.equal(res.after_evasion.blocked, false);
+      assert.equal(res.bypassed_detection, true);
+      assert.equal(res.remediated_detection, true);
+    }
+  });
+
+  it("parses sid, rev, strict nocase, negated hex content, and exports $HTTP_PORTS", () => {
+    const parsedCaseSensitive = parseSnortRuleLine(
+      'alert http any any -> any any (msg:"CASE SENSITIVE LFI"; content:"/etc/passwd"; sid:1000210; rev:3;)'
+    );
+    assert.ok(parsedCaseSensitive !== null);
+    assert.equal(parsedCaseSensitive.sid, 1000210);
+    assert.equal(parsedCaseSensitive.rev, 3);
+    assert.equal(parsedCaseSensitive.nocase, false);
+
+    const parsedNegHex = parseSnortRuleLine(
+      'alert icmp any any -> any any (msg:"ICMP NON-ZERO"; dsize:>64; content:"|00 00 00 00|", offset 0, depth 4, not; sid:1000211; rev:2;)'
+    );
+    assert.ok(parsedNegHex !== null);
+    assert.equal(parsedNegHex.category, "anomaly");
+    assert.equal(parsedNegHex.min_len, 64);
+    assert.deepEqual(parsedNegHex.negated_content, ["|00 00 00 00|"]);
+    assert.equal(decodeSnortContent("|00 00 00 00|"), "\x00\x00\x00\x00");
+
+    assert.equal(validatePcre("/[unclosed/i").valid, false);
+    assert.equal(validatePcre("/valid|pattern/i").valid, true);
+
+    const eng = new SignatureEngine();
+    const csRule = eng.addRule(
+      parsedCaseSensitive.msg,
+      parsedCaseSensitive.content,
+      parsedCaseSensitive.protocol,
+      parsedCaseSensitive.severity,
+      {
+        sid: parsedCaseSensitive.sid,
+        rev: parsedCaseSensitive.rev,
+        nocase: parsedCaseSensitive.nocase,
+      }
+    );
+    const icmpRule = eng.addRule(
+      parsedNegHex.msg,
+      parsedNegHex.content,
+      parsedNegHex.protocol,
+      parsedNegHex.severity,
+      {
+        sid: parsedNegHex.sid,
+        rev: parsedNegHex.rev,
+        category: parsedNegHex.category,
+        min_len: parsedNegHex.min_len,
+        negated_content: parsedNegHex.negated_content,
+        nocase: parsedNegHex.nocase,
+      }
+    );
+    try {
+      assert.equal(csRule.sid, 1000210);
+      assert.equal(csRule.rev, 3);
+      assert.equal(csRule.nocase, false);
+
+      const exported = eng.exportSnortRules();
+      assert.ok(exported.includes("-> any $HTTP_PORTS"));
+      assert.ok(exported.includes("sid:1000210; rev:3;"));
+
+      // Case-sensitive rule should miss uppercase /ETC/PASSWD
+      const upperHits = eng.evaluate("/ETC/PASSWD", "http", "cs-test", false, false, false);
+      assert.equal(upperHits.some((h) => h.sid === 1000210), false);
+
+      // Negated hex ICMP rule triggers on non-zero >64B, ignores zero-padded >64B
+      const tunnelHits = eng.evaluate("A".repeat(80), "icmp", "icmp-neg", false, false, false);
+      assert.equal(tunnelHits.some((h) => h.sid === 1000211), true);
+      const zeroHits = eng.evaluate(
+        "\x00\x00\x00\x00" + "A".repeat(76),
+        "icmp",
+        "icmp-neg",
+        false,
+        false,
+        false
+      );
+      assert.equal(zeroHits.some((h) => h.sid === 1000211), false);
+    } finally {
+      assert.equal(eng.deleteRule(csRule.sid), true);
+      assert.equal(eng.deleteRule(icmpRule.sid), true);
+    }
+  });
+
   it("parses and matches imported Snort PCRE rules", () => {
     const parsed = parseSnortRuleLine(
       'alert http any any -> any 80 (msg:"JNDI TEST"; content:"jndi:"; pcre:"/ldap|rmi/i"; sid:1000201; rev:1;)'
@@ -160,7 +260,7 @@ describe("SignatureEngine & Simulators", () => {
       parsed.content,
       parsed.protocol,
       parsed.severity,
-      { pcre: parsed.pcre }
+      { sid: parsed.sid, rev: parsed.rev, pcre: parsed.pcre }
     );
     try {
       const hits = eng.evaluate(
@@ -270,5 +370,95 @@ describe("Express REST API Integration", () => {
     const bundleRes = await post("/api/rules/export-bundle", {});
     assert.equal(bundleRes.status, 200);
     assert.ok(String(bundleRes.data.snort_lua).includes("http_inspect"));
+    assert.ok(String(bundleRes.data.snort_rules).includes("$HTTP_PORTS"));
+  });
+
+  it("imports multi-line snort_rules/tuned.rules, rejects invalid PCRE with 400, and creates anomaly/threshold rules", async () => {
+    const post = async (endpoint: string, body: unknown) => {
+      const res = await fetch(`${baseUrl}${endpoint}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, data: (await res.json()) as Record<string, unknown> };
+    };
+
+    // 1. Invalid PCRE rejected with HTTP 400 on both /api/rules/add and /api/rules/import
+    const badAdd = await post("/api/rules/add", {
+      msg: "BAD PCRE",
+      pcre: "/[unclosed/i",
+      protocol: "http",
+    });
+    assert.equal(badAdd.status, 400);
+    assert.ok(String(badAdd.data.error).includes("Invalid PCRE"));
+
+    const badImport = await post("/api/rules/import", {
+      snort_text:
+        'alert http any any -> any 80 (msg:"BAD IMPORT"; pcre:"/[unclosed/i"; sid:1000888; rev:1;)',
+    });
+    assert.equal(badImport.status, 400);
+    assert.ok(String(badImport.data.error).includes("Invalid PCRE"));
+
+    // 2. Multi-line snort_rules/tuned.rules imports all 4 rules cleanly
+    const tunedText = fs.readFileSync(
+      path.resolve("snort_rules/tuned.rules"),
+      "utf-8"
+    );
+    const tunedImp = await post("/api/rules/import", { snort_text: tunedText });
+    assert.equal(tunedImp.status, 200);
+    const tunedRules = tunedImp.data.rules as Array<{
+      sid: number;
+      rev: number;
+      nocase: boolean;
+      negated_content: string[];
+    }>;
+    assert.equal(tunedRules.length, 4);
+    assert.deepEqual(
+      tunedRules.map((r) => r.sid),
+      [1000011, 1000012, 1000013, 1000014]
+    );
+    assert.equal(tunedRules[1].negated_content[0], "|00 00 00 00|");
+    assert.equal(tunedRules[2].nocase, false);
+    assert.equal(tunedRules[3].nocase, true);
+    assert.equal(tunedRules[3].rev, 3);
+
+    for (const r of tunedRules) {
+      const del = await post("/api/rules/delete", { sid: r.sid });
+      assert.equal(del.status, 200);
+    }
+
+    // 3. Create anomaly (dsize) and threshold UDP/TCP rules via /api/rules/add
+    const anomRes = await post("/api/rules/add", {
+      msg: "OVERSIZED UDP DATAGRAM",
+      category: "anomaly",
+      protocol: "udp",
+      min_len: 512,
+      severity: "high",
+    });
+    assert.equal(anomRes.status, 200);
+    const anomRule = anomRes.data.rule as { sid: number; min_len: number; protocol: string };
+    assert.equal(anomRule.min_len, 512);
+    assert.equal(anomRule.protocol, "udp");
+
+    const threshRes = await post("/api/rules/add", {
+      msg: "CUSTOM RATE LIMIT",
+      category: "threshold",
+      protocol: "tcp",
+      flags: "S",
+      threshold_count: 10,
+      threshold_seconds: 5,
+      severity: "medium",
+    });
+    assert.equal(threshRes.status, 200);
+    const threshRule = threshRes.data.rule as {
+      sid: number;
+      threshold_count: number;
+      threshold_seconds: number;
+    };
+    assert.equal(threshRule.threshold_count, 10);
+    assert.equal(threshRule.threshold_seconds, 5);
+
+    await post("/api/rules/delete", { sid: anomRule.sid });
+    await post("/api/rules/delete", { sid: threshRule.sid });
   });
 });

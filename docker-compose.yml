@@ -1,7 +1,18 @@
-version: '3.8'
-
 services:
-  # 1. Protected Target Server (Apache / Web Server)
+  # 1. Interactive Detection Engineering Workbench (Node 22 + Express)
+  workbench:
+    build: .
+    container_name: ids_evasion_workbench
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./snort_rules:/app/snort_rules:ro
+      - ./logs:/app/logs
+    networks:
+      snort_net:
+        ipv4_address: 172.28.0.10
+
+  # 2. Protected Target Server (Apache / Web Server)
   victim-server:
     image: httpd:alpine
     container_name: victim_target
@@ -9,22 +20,36 @@ services:
       snort_net:
         ipv4_address: 172.28.0.20
     volumes:
-      - ./docs:/usr/local/apache2/htdocs
+      - ./docs:/usr/local/apache2/htdocs:ro
     ports:
       - "8080:80"
 
-  # 2. Snort 3 Inspection Sensor
+  # 3. Snort 3 Inspection Sensor (attached to victim-server's network namespace
+  #    so packet capture on eth0 works reliably across Linux, macOS, and Windows)
   snort3-sensor:
     image: linton/snort3:latest
     container_name: snort3_sensor
+    depends_on:
+      - victim-server
     cap_add:
       - NET_ADMIN
       - NET_RAW
-    network_mode: "host"
+    network_mode: "service:victim-server"
     volumes:
-      - ./snort_rules:/etc/snort/rules
+      - ./snort_rules:/etc/snort/rules:ro
       - ./logs:/var/log/snort
-    command: ["snort", "-c", "/etc/snort/rules/snort.lua", "-R", "/etc/snort/rules/tuned.rules", "-i", "eth0", "-A", "alert_fast", "-s", "65535"]
+    command:
+      - snort
+      - -c
+      - /etc/snort/rules/snort.lua
+      - -R
+      - /etc/snort/rules/tuned.rules
+      - -i
+      - eth0
+      - -A
+      - alert_fast
+      - -s
+      - "65535"
 
 networks:
   snort_net:

@@ -361,6 +361,7 @@
                   <select id="protocol-select">
                     <option value="http">HTTP (web traffic)</option>
                     <option value="tcp">TCP (shell / stream)</option>
+                    <option value="udp">UDP (datagram)</option>
                     <option value="icmp">ICMP (ping / tunnel)</option>
                     <option value="any">Any protocol</option>
                   </select>
@@ -373,6 +374,10 @@
                   </div>
                 </div>
               </div>
+              <label class="inspector-toggle" style="margin-top:10px; max-width:300px;" title="Enable only when testing TCP SYN scan threshold rules (flags:S)">
+                <span>Simulate TCP SYN flag (flags:S)</span>
+                <input type="checkbox" id="syn-flag-input"/>
+              </label>
               <p class="helper" id="tech-helper"></p>
 
               <div class="field-group">
@@ -573,32 +578,34 @@
           <div style="display:flex; flex-direction:column; gap:20px;">
             <div class="panel">
               <div class="panel-head">
-                <h2 class="panel-title">Create Custom Rule (Content + PCRE)</h2>
+                <h2 class="panel-title">Create Custom Rule</h2>
               </div>
               <div class="panel-body">
                 <label class="field-label" for="new-msg">Rule Message</label>
                 <input type="text" id="new-msg" placeholder="e.g. SUSPICIOUS POWERSHELL ENCODED COMMAND"/>
 
-                <div class="field-group">
-                  <label class="field-label" for="new-content">Content Tokens (comma separated, optional if PCRE set)</label>
-                  <input type="text" id="new-content" class="mono" placeholder="e.g. powershell, -enc"/>
-                </div>
-
-                <div class="field-group">
-                  <label class="field-label" for="new-pcre">PCRE Regex Pattern (optional)</label>
-                  <input type="text" id="new-pcre" class="mono" placeholder="e.g. /(?:base64|eval)\s*\(/i"/>
-                </div>
-
                 <div class="field-row">
+                  <div>
+                    <label class="field-label" for="new-category">Rule Category</label>
+                    <select id="new-category" onchange="onNewRuleCategoryChange()">
+                      <option value="signature" selected>Signature (Content / PCRE)</option>
+                      <option value="anomaly">Anomaly (dsize &gt; bytes)</option>
+                      <option value="threshold">Threshold (Rate Filter)</option>
+                    </select>
+                  </div>
                   <div>
                     <label class="field-label" for="new-proto">Protocol</label>
                     <select id="new-proto">
                       <option value="any">any</option>
                       <option value="http">http</option>
                       <option value="tcp">tcp</option>
+                      <option value="udp">udp</option>
                       <option value="icmp">icmp</option>
                     </select>
                   </div>
+                </div>
+
+                <div class="field-row">
                   <div>
                     <label class="field-label" for="new-sev">Severity</label>
                     <select id="new-sev">
@@ -607,6 +614,44 @@
                       <option value="high">High</option>
                       <option value="critical">Critical</option>
                     </select>
+                  </div>
+                  <div style="display:flex; align-items:flex-end;">
+                    <label class="inspector-toggle" style="width:100%; margin:0; padding:8px 10px;">
+                      <span>Case-insensitive (nocase)</span>
+                      <input type="checkbox" id="new-nocase" checked/>
+                    </label>
+                  </div>
+                </div>
+
+                <div class="field-group">
+                  <label class="field-label" for="new-content">Content Tokens (comma separated, supports |hex|)</label>
+                  <input type="text" id="new-content" class="mono" placeholder="e.g. powershell, -enc"/>
+                </div>
+
+                <div class="field-group">
+                  <label class="field-label" for="new-pcre">PCRE Regex Pattern (optional)</label>
+                  <input type="text" id="new-pcre" class="mono" placeholder="e.g. /(?:base64|eval)\s*\(/i"/>
+                </div>
+
+                <div class="field-group" id="new-anomaly-fields" style="display:none;">
+                  <label class="field-label" for="new-min-len">Minimum Payload Length (dsize &gt; bytes)</label>
+                  <input type="number" id="new-min-len" min="1" max="65535" placeholder="e.g. 64"/>
+                </div>
+
+                <div id="new-threshold-fields" style="display:none;">
+                  <div class="field-row">
+                    <div>
+                      <label class="field-label" for="new-thresh-count">Threshold Count</label>
+                      <input type="number" id="new-thresh-count" min="1" max="1000" placeholder="e.g. 5"/>
+                    </div>
+                    <div>
+                      <label class="field-label" for="new-thresh-sec">Window (seconds)</label>
+                      <input type="number" id="new-thresh-sec" min="1" max="3600" placeholder="e.g. 10"/>
+                    </div>
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label" for="new-flags">TCP Flags (optional, e.g. S)</label>
+                    <input type="text" id="new-flags" class="mono" placeholder="e.g. S"/>
                   </div>
                 </div>
 
@@ -619,8 +664,8 @@
                 <h2 class="panel-title">Import Snort / Suricata Rule Syntax</h2>
               </div>
               <div class="panel-body">
-                <label class="field-label" for="snort-import-input">Paste one or more alert rules</label>
-                <textarea id="snort-import-input" rows="3" placeholder='alert http any any -> any 80 (msg:"CUSTOM JNDI LOG4SHELL"; content:"${jndi:"; pcre:"/ldap|rmi/i"; sid:1000201; rev:1;)'></textarea>
+                <label class="field-label" for="snort-import-input">Paste single or multi-line (\) alert rules</label>
+                <textarea id="snort-import-input" rows="3" placeholder='alert http any any -> any $HTTP_PORTS (msg:"CUSTOM JNDI LOG4SHELL"; content:"${jndi:"; pcre:"/ldap|rmi/i"; sid:1000201; rev:1;)'></textarea>
                 <button class="btn btn-secondary" style="margin-top:12px; width:100%;" onclick="importSnortRules()">Parse &amp; Import Rule</button>
               </div>
             </div>
@@ -934,6 +979,8 @@
       return;
     }
 
+    const synFlag = Boolean(document.getElementById("syn-flag-input")?.checked);
+
     const res = await fetch(`${API}/api/test`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -941,7 +988,7 @@
         payload,
         techniques: CURRENT_CHAIN.length > 0 ? CURRENT_CHAIN : ["none"],
         protocol,
-        syn_flag: protocol === "tcp",
+        syn_flag: synFlag,
         preprocessor_config: getInspectorConfig(),
       }),
     });
@@ -1324,14 +1371,19 @@
       .map((r) => {
         const parts = [];
         if (r.content && r.content.length) parts.push(`content: ${r.content.map((c) => `"${c}"`).join(" AND ")}`);
+        if (r.negated_content && r.negated_content.length) parts.push(`!content: ${r.negated_content.map((c) => `"${c}"`).join(" AND ")}`);
         if (r.pcre) parts.push(`pcre: ${r.pcre}`);
-        if (r.min_len) parts.push(`dsize > ${r.min_len} bytes`);
+        if (r.flags) parts.push(`flags: ${r.flags}`);
+        if (r.min_len !== null && r.min_len !== undefined) parts.push(`dsize > ${r.min_len} bytes`);
         if (r.threshold_count) parts.push(`threshold >= ${r.threshold_count} / ${r.threshold_seconds}s`);
+        if (r.nocase === false && ((r.content && r.content.length) || (r.negated_content && r.negated_content.length))) {
+          parts.push("case-sensitive");
+        }
         return `<div class="rule-row">
           <div>
             <div class="rule-title">${esc(r.msg)}</div>
             <div class="rule-meta">
-              <span class="mono">sid:${r.sid}</span>
+              <span class="mono">sid:${r.sid} rev:${r.rev || 1}</span>
               <span aria-hidden="true">·</span>
               <span class="sev-${esc(r.severity)}">${esc(r.severity)}</span>
               <span aria-hidden="true">·</span>
@@ -1350,22 +1402,65 @@
       .join("");
   }
 
+  function onNewRuleCategoryChange() {
+    const category = document.getElementById("new-category").value;
+    document.getElementById("new-anomaly-fields").style.display =
+      category === "anomaly" ? "block" : "none";
+    document.getElementById("new-threshold-fields").style.display =
+      category === "threshold" ? "block" : "none";
+  }
+
   async function addCustomRule() {
     const msg = document.getElementById("new-msg").value.trim();
+    const category = document.getElementById("new-category").value;
     const content = document.getElementById("new-content").value.trim();
     const pcre = document.getElementById("new-pcre").value.trim();
     const protocol = document.getElementById("new-proto").value;
     const severity = document.getElementById("new-sev").value;
+    const nocase = Boolean(document.getElementById("new-nocase").checked);
+    const minLenRaw = document.getElementById("new-min-len").value.trim();
+    const threshCountRaw = document.getElementById("new-thresh-count").value.trim();
+    const threshSecRaw = document.getElementById("new-thresh-sec").value.trim();
+    const flagsRaw = document.getElementById("new-flags").value.trim();
 
-    if (!msg || (!content && !pcre)) {
-      toast("Provide a message and at least one content token or PCRE pattern.");
+    const min_len = category === "anomaly" && minLenRaw !== "" ? Number.parseInt(minLenRaw, 10) : null;
+    const threshold_count = category === "threshold" && threshCountRaw !== "" ? Number.parseInt(threshCountRaw, 10) : null;
+    const threshold_seconds = category === "threshold" && threshSecRaw !== "" ? Number.parseInt(threshSecRaw, 10) : null;
+    const flags = category === "threshold" && flagsRaw ? flagsRaw : null;
+
+    if (!msg) {
+      toast("Provide a rule message.");
+      return;
+    }
+    if (category === "anomaly" && (min_len === null || !Number.isFinite(min_len))) {
+      toast("Provide a minimum payload length (dsize > bytes) for anomaly rules.");
+      return;
+    }
+    if (category === "threshold" && (threshold_count === null || !Number.isFinite(threshold_count))) {
+      toast("Provide a threshold count for rate-filter rules.");
+      return;
+    }
+    if (category === "signature" && !content && !pcre) {
+      toast("Provide at least one content token or PCRE pattern.");
       return;
     }
 
     const res = await fetch(`${API}/api/rules/add`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ msg, content, pcre: pcre || null, protocol, severity }),
+      body: JSON.stringify({
+        msg,
+        category,
+        content,
+        pcre: pcre || null,
+        protocol,
+        severity,
+        nocase,
+        min_len,
+        threshold_count,
+        threshold_seconds,
+        flags,
+      }),
     });
     const data = await res.json();
     if (!res.ok) {
@@ -1376,6 +1471,10 @@
     document.getElementById("new-msg").value = "";
     document.getElementById("new-content").value = "";
     document.getElementById("new-pcre").value = "";
+    document.getElementById("new-min-len").value = "";
+    document.getElementById("new-thresh-count").value = "";
+    document.getElementById("new-thresh-sec").value = "";
+    document.getElementById("new-flags").value = "";
     toast(`Rule sid:${data.rule.sid} added.`);
     loadRules();
   }
@@ -1536,13 +1635,27 @@
 
   // -------------------- Bootstrap --------------------
   (async function init() {
-    await loadTechniques();
-    await loadPresets();
-    await loadRules();
-    await loadHistory();
-    runFragSim();
-    runSynSim();
-    runConsoleTest();
+    try {
+      await Promise.all([
+        loadTechniques(),
+        loadPresets(),
+        loadRules(),
+        loadHistory(),
+      ]);
+      await Promise.all([runFragSim(), runSynSim(), runConsoleTest()]);
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Unable to connect to detection engine API.";
+      toast(`Backend initialization failed: ${msg}`);
+      const area = document.getElementById("result-area");
+      if (area) {
+        area.innerHTML = `<div class="empty-state">
+          <p class="status-danger" style="font-weight:600;">Could not reach detection engine backend.</p>
+          <p style="font-size:12.5px; color:var(--muted); margin-top:6px;">${esc(msg)}</p>
+          <button class="btn btn-secondary" style="margin-top:12px;" onclick="window.location.reload()">Retry Connection</button>
+        </div>`;
+      }
+    }
   })();
 </script>
 </body>

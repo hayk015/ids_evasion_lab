@@ -34,9 +34,11 @@ function nextSid(): number {
 
 export interface RuleData {
   sid: number;
+  rev: number;
   msg: string;
   protocol: string;
   content: string[];
+  negated_content: string[];
   pcre: string | null;
   nocase: boolean;
   flags: string | null;
@@ -107,9 +109,11 @@ export interface EvasionTestResult {
 
 export class Rule {
   sid: number;
+  rev: number;
   msg: string;
   protocol: string;
   content: string[];
+  negated_content: string[];
   pcre: string | null;
   nocase: boolean;
   flags: string | null;
@@ -123,9 +127,11 @@ export class Rule {
 
   constructor(init: Partial<RuleData> & { sid: number; msg: string }) {
     this.sid = init.sid;
+    this.rev = init.rev ?? 2;
     this.msg = init.msg;
     this.protocol = init.protocol ?? "any";
     this.content = init.content ? [...init.content] : [];
+    this.negated_content = init.negated_content ? [...init.negated_content] : [];
     this.pcre = init.pcre ?? null;
     this.nocase = init.nocase ?? true;
     this.flags = init.flags ?? null;
@@ -141,9 +147,11 @@ export class Rule {
   toDict(): RuleData {
     return {
       sid: this.sid,
+      rev: this.rev,
       msg: this.msg,
       protocol: this.protocol,
       content: [...this.content],
+      negated_content: [...this.negated_content],
       pcre: this.pcre,
       nocase: this.nocase,
       flags: this.flags,
@@ -159,12 +167,20 @@ export class Rule {
 
   toSnort(): string {
     const parts: string[] = [];
-    if (this.protocol === "http" && this.content.length > 0) {
+    if (
+      this.protocol === "http" &&
+      (this.content.length > 0 || this.negated_content.length > 0)
+    ) {
       parts.push("http_uri;");
     }
     if (this.content.length > 0) {
       for (const tok of this.content) {
         parts.push(`content:"${tok}";${this.nocase ? " nocase;" : ""}`);
+      }
+    }
+    if (this.negated_content.length > 0) {
+      for (const tok of this.negated_content) {
+        parts.push(`content:!"${tok}";${this.nocase ? " nocase;" : ""}`);
       }
     }
     if (this.pcre) {
@@ -182,9 +198,9 @@ export class Rule {
       );
     }
     const proto = this.protocol !== "any" ? this.protocol : "ip";
-    const destPort = this.protocol === "http" ? "80" : "any";
+    const destPort = this.protocol === "http" ? "$HTTP_PORTS" : "any";
     const opts = parts.join(" ");
-    return `alert ${proto} any any -> any ${destPort} (msg:"${this.msg}"; ${opts} sid:${this.sid}; rev:2;)`;
+    return `alert ${proto} any any -> any ${destPort} (msg:"${this.msg}"; ${opts} sid:${this.sid}; rev:${this.rev};)`;
   }
 }
 
@@ -640,10 +656,26 @@ export class ThresholdTracker {
   }
 }
 
+export function decodeSnortContent(raw: string): string {
+  return raw.replace(/\|([0-9a-fA-F\s]+)\|/g, (_m, hexBlock: string) => {
+    const bytes = hexBlock
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    if (bytes.length === 0 || !bytes.every((b) => /^[0-9a-fA-F]{2}$/.test(b))) {
+      return _m;
+    }
+    return bytes.map((b) => String.fromCharCode(parseInt(b, 16))).join("");
+  });
+}
+
 export function parseSnortRuleLine(line: string): {
+  sid: number | null;
+  rev: number;
   msg: string;
   protocol: string;
   content: string[];
+  negated_content: string[];
   pcre: string | null;
   nocase: boolean;
   flags: string | null;
@@ -653,7 +685,7 @@ export function parseSnortRuleLine(line: string): {
   category: string;
   severity: string;
 } | null {
-  const trimmed = line.trim();
+  const trimmed = line.replace(/\\\r?\n/g, " ").trim();
   const headerMatch = trimmed.match(
     /^(?:alert|drop|reject|log)\s+(tcp|udp|icmp|http|ip|any)\s+\S+\s+\S+\s+->\s+\S+\s+\S+\s*\(([\s\S]+)\)\s*$/i
   );
@@ -667,16 +699,30 @@ export function parseSnortRuleLine(line: string): {
   const msgMatch = body.match(/msg\s*:\s*"([^"]+)"/i);
   const msg = msgMatch ? msgMatch[1] : "Imported Snort Rule";
 
+  const sidMatch = body.match(/\bsid\s*:\s*(\d+)\s*;/i);
+  const sid = sidMatch ? parseInt(sidMatch[1], 10) : null;
+
+  const revMatch = body.match(/\brev\s*:\s*(\d+)\s*;/i);
+  const rev = revMatch ? parseInt(revMatch[1], 10) : 1;
+
   const content: string[] = [];
-  const contentRegex = /content\s*:\s*"([^"]+)"/gi;
+  const negatedContent: string[] = [];
+  const contentRegex = /content\s*:\s*(!)?\s*"([^"]+)"([^;]*);/gi;
   let cm: RegExpExecArray | null;
   while ((cm = contentRegex.exec(body)) !== null) {
-    content.push(cm[1]);
+    const bangNegated = Boolean(cm[1]);
+    const trailingMods = cm[3] ?? "";
+    const modNegated = /(?:^|,)\s*not\b/i.test(trailingMods);
+    if (bangNegated || modNegated) {
+      negatedContent.push(cm[2]);
+    } else {
+      content.push(cm[2]);
+    }
   }
 
   const pcreMatch = body.match(/pcre\s*:\s*"([^"]+)"/i);
   const pcre = pcreMatch ? pcreMatch[1] : null;
-  const nocase = /\bnocase\s*;/i.test(body) || content.length > 0;
+  const nocase = /(?:\b|,\s*)nocase\s*(?:;|,)/i.test(body);
   const flagsMatch = body.match(/flags\s*:\s*([A-Za-z0-9+,]+)\s*;/i);
   const flags = flagsMatch ? flagsMatch[1].split(",")[0] : null;
   const dsizeMatch = body.match(/dsize\s*:\s*>\s*(\d+)\s*;/i);
@@ -699,14 +745,23 @@ export function parseSnortRuleLine(line: string): {
     severity = p <= 1 ? "critical" : p === 2 ? "high" : p === 3 ? "medium" : "low";
   }
 
-  if (content.length === 0 && !pcre && minLen === null && thresholdCount === null) {
+  if (
+    content.length === 0 &&
+    negatedContent.length === 0 &&
+    !pcre &&
+    minLen === null &&
+    thresholdCount === null
+  ) {
     return null;
   }
 
   return {
+    sid,
+    rev,
     msg,
     protocol,
     content,
+    negated_content: negatedContent,
     pcre,
     nocase,
     flags,
@@ -718,17 +773,50 @@ export function parseSnortRuleLine(line: string): {
   };
 }
 
-function compilePcre(pcre: string): RegExp | null {
-  try {
-    const m = pcre.match(/^\/(.+)\/([a-z]*)$/i);
-    if (m) {
-      const safeFlags = m[2].replace(/[^imsu]/g, "");
-      return new RegExp(m[1], safeFlags);
-    }
-    return new RegExp(pcre, "i");
-  } catch {
-    return null;
+export function validatePcre(pcre: string): {
+  valid: boolean;
+  regex?: RegExp;
+  error?: string;
+} {
+  const trimmed = pcre.trim();
+  if (!trimmed) {
+    return { valid: false, error: "PCRE pattern cannot be empty." };
   }
+  try {
+    if (trimmed.startsWith("/")) {
+      const m = trimmed.match(/^\/([\s\S]+)\/([a-zA-Z]*)$/);
+      if (!m) {
+        return {
+          valid: false,
+          error: "Invalid PCRE format: expected /pattern/flags.",
+        };
+      }
+      const rawFlags = m[2];
+      if (!/^[imsuxURBGHPCOAEY]*$/.test(rawFlags)) {
+        return {
+          valid: false,
+          error: `Unsupported PCRE flags: "${rawFlags}".`,
+        };
+      }
+      const jsFlags = Array.from(
+        new Set(rawFlags.replace(/[^imsu]/g, "").split(""))
+      ).join("");
+      const regex = new RegExp(m[1], jsFlags);
+      return { valid: true, regex };
+    }
+    const regex = new RegExp(trimmed, "i");
+    return { valid: true, regex };
+  } catch (err) {
+    return {
+      valid: false,
+      error: err instanceof Error ? err.message : "Invalid regular expression.",
+    };
+  }
+}
+
+function compilePcre(pcre: string): RegExp | null {
+  const res = validatePcre(pcre);
+  return res.valid && res.regex ? res.regex : null;
 }
 
 export class SignatureEngine {
@@ -811,6 +899,9 @@ export class SignatureEngine {
     protocol: string = "any",
     severity: string = "medium",
     options?: {
+      sid?: number | null;
+      rev?: number;
+      negated_content?: string[];
       pcre?: string | null;
       flags?: string | null;
       min_len?: number | null;
@@ -821,11 +912,32 @@ export class SignatureEngine {
     }
   ): RuleData {
     const cleanedContent = (content ?? []).filter((c) => c.trim().length > 0);
+    const cleanedNegated = (options?.negated_content ?? []).filter(
+      (c) => c.trim().length > 0
+    );
+    const requestedSid = options?.sid ?? null;
+    let assignedSid: number;
+    if (
+      requestedSid !== null &&
+      Number.isInteger(requestedSid) &&
+      requestedSid > 0 &&
+      !this.rules.some((r) => r.sid === requestedSid)
+    ) {
+      assignedSid = requestedSid;
+      if (assignedSid >= sidCounter) {
+        sidCounter = assignedSid + 1;
+      }
+    } else {
+      assignedSid = nextSid();
+    }
+
     const rule = new Rule({
-      sid: nextSid(),
+      sid: assignedSid,
+      rev: options?.rev ?? 1,
       msg: msg || "Custom Rule",
       protocol: protocol || "any",
       content: cleanedContent,
+      negated_content: cleanedNegated,
       pcre: options?.pcre ?? null,
       nocase: options?.nocase ?? true,
       flags: options?.flags ?? null,
@@ -902,11 +1014,16 @@ export class SignatureEngine {
     const spans: Array<{ start: number; end: number; token: string }> = [];
     const hay = rule.nocase ? payload.toLowerCase() : payload;
 
-    for (const tok of rule.content) {
+    for (const rawTok of rule.content) {
+      const tok = decodeSnortContent(rawTok);
       const t = rule.nocase ? tok.toLowerCase() : tok;
       const idx = hay.indexOf(t);
       if (idx !== -1) {
-        spans.push({ start: idx, end: idx + t.length, token: payload.slice(idx, idx + t.length) });
+        spans.push({
+          start: idx,
+          end: idx + t.length,
+          token: payload.slice(idx, idx + t.length),
+        });
         continue;
       }
       if (tuned && (hay.includes("?") || hay.includes("*"))) {
@@ -921,6 +1038,14 @@ export class SignatureEngine {
         }
       }
       return { matched: false, spans: [] };
+    }
+
+    for (const rawNeg of rule.negated_content) {
+      const neg = decodeSnortContent(rawNeg);
+      const t = rule.nocase ? neg.toLowerCase() : neg;
+      if (t.length > 0 && hay.includes(t)) {
+        return { matched: false, spans: [] };
+      }
     }
 
     if (rule.pcre) {
@@ -961,6 +1086,16 @@ export class SignatureEngine {
       if (rule.category === "anomaly" && rule.min_len !== null) {
         const byteLen = Buffer.byteLength(payload, "utf-8");
         if (byteLen > rule.min_len) {
+          const hasExtraChecks =
+            rule.content.length > 0 ||
+            rule.negated_content.length > 0 ||
+            Boolean(rule.pcre);
+          if (hasExtraChecks) {
+            const extra = this.matchContentAndPcre(rule, payload, tuned);
+            if (!extra.matched) {
+              continue;
+            }
+          }
           if (incrementHits) rule.hits += 1;
           matches.push({
             ...rule.toDict(),
@@ -976,7 +1111,12 @@ export class SignatureEngine {
           continue;
         }
         const check = this.matchContentAndPcre(rule, payload, tuned);
-        if ((rule.content.length > 0 || rule.pcre) && !check.matched) {
+        if (
+          (rule.content.length > 0 ||
+            rule.negated_content.length > 0 ||
+            rule.pcre) &&
+          !check.matched
+        ) {
           continue;
         }
         const key = `${rule.sid}:${srcKey}`;
@@ -996,11 +1136,21 @@ export class SignatureEngine {
         continue;
       }
 
+      if (
+        rule.content.length === 0 &&
+        rule.negated_content.length === 0 &&
+        !rule.pcre
+      ) {
+        continue;
+      }
+
       const check = this.matchContentAndPcre(rule, payload, tuned);
       if (check.matched) {
         if (incrementHits) rule.hits += 1;
         const parts: string[] = [];
         if (rule.content.length > 0) parts.push(`content: ${rule.content.join(", ")}`);
+        if (rule.negated_content.length > 0)
+          parts.push(`!content: ${rule.negated_content.join(", ")}`);
         if (rule.pcre) parts.push(`pcre: ${rule.pcre}`);
         matches.push({
           ...rule.toDict(),

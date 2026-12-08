@@ -24,6 +24,7 @@ import {
   runEvasionTest,
   simulateFragmentation,
   simulateSynScan,
+  validatePcre,
 } from "./src/signatureEngine.ts";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -216,27 +217,89 @@ app.post("/api/rules/add", (req: Request, res: Response) => {
     content = body.content.map((c) => String(c).trim()).filter(Boolean);
   }
 
+  let negatedContent: string[] = [];
+  if (typeof body.negated_content === "string") {
+    negatedContent = body.negated_content
+      .split(",")
+      .map((c) => c.trim())
+      .filter(Boolean);
+  } else if (Array.isArray(body.negated_content)) {
+    negatedContent = body.negated_content
+      .map((c) => String(c).trim())
+      .filter(Boolean);
+  }
+
   const pcreRaw = body.pcre ? String(body.pcre).trim() : null;
+  if (pcreRaw) {
+    const pcreCheck = validatePcre(pcreRaw);
+    if (!pcreCheck.valid) {
+      res.status(400).json({
+        error: `Invalid PCRE pattern: ${pcreCheck.error}`,
+      });
+      return;
+    }
+  }
+
   const protocol = String(body.protocol ?? "any").trim().toLowerCase();
   const severity = String(body.severity ?? "medium").trim().toLowerCase();
   const category = String(body.category ?? "signature").trim().toLowerCase();
-  const minLen =
-    body.min_len !== undefined && body.min_len !== null && body.min_len !== ""
-      ? Number.parseInt(String(body.min_len), 10)
-      : null;
+  const nocase =
+    typeof body.nocase === "boolean" ? body.nocase : true;
+  const flags = body.flags ? String(body.flags).trim() || null : null;
 
-  if (!msg || (content.length === 0 && !pcreRaw && minLen === null)) {
+  const parseOptionalInt = (val: unknown): number | null => {
+    if (val === undefined || val === null || val === "") return null;
+    const n = Number.parseInt(String(val), 10);
+    return Number.isFinite(n) ? n : null;
+  };
+
+  const minLen = parseOptionalInt(body.min_len);
+  const thresholdCount = parseOptionalInt(body.threshold_count);
+  const thresholdSeconds =
+    parseOptionalInt(body.threshold_seconds) ??
+    (thresholdCount !== null ? 10 : null);
+  const sid = parseOptionalInt(body.sid);
+  const rev = parseOptionalInt(body.rev) ?? 1;
+
+  if (
+    !msg ||
+    (content.length === 0 &&
+      negatedContent.length === 0 &&
+      !pcreRaw &&
+      minLen === null &&
+      thresholdCount === null)
+  ) {
     res.status(400).json({
       error:
-        "'msg' and at least one 'content' token, 'pcre' pattern, or 'min_len' are required.",
+        "'msg' and at least one 'content' token, 'pcre' pattern, 'min_len', or 'threshold_count' are required.",
     });
     return;
   }
 
+  if (minLen !== null && minLen < 0) {
+    res.status(400).json({ error: "'min_len' must be a non-negative integer." });
+    return;
+  }
+  if (thresholdCount !== null && thresholdCount < 1) {
+    res.status(400).json({ error: "'threshold_count' must be at least 1." });
+    return;
+  }
+  if (thresholdSeconds !== null && thresholdSeconds < 1) {
+    res.status(400).json({ error: "'threshold_seconds' must be at least 1." });
+    return;
+  }
+
   const newRule = engine.addRule(msg, content, protocol, severity, {
+    sid,
+    rev,
+    negated_content: negatedContent,
     pcre: pcreRaw,
+    nocase,
+    flags,
     category,
-    min_len: Number.isFinite(minLen ?? NaN) ? minLen : null,
+    min_len: minLen,
+    threshold_count: thresholdCount,
+    threshold_seconds: thresholdSeconds,
   });
   res.json({ status: "created", rule: newRule });
 });
@@ -250,7 +313,9 @@ app.post("/api/rules/import", (req: Request, res: Response) => {
   }
 
   const engine = getEngine();
+  // Join Snort multi-line backslash continuations before splitting into rule lines
   const lines = rawText
+    .replace(/\\\r?\n/g, " ")
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l.length > 0 && !l.startsWith("#"));
@@ -264,12 +329,22 @@ app.post("/api/rules/import", (req: Request, res: Response) => {
       errors.push(`Could not parse rule: ${line.slice(0, 80)}`);
       continue;
     }
+    if (parsed.pcre) {
+      const pcreCheck = validatePcre(parsed.pcre);
+      if (!pcreCheck.valid) {
+        errors.push(`Invalid PCRE in "${parsed.msg}": ${pcreCheck.error}`);
+        continue;
+      }
+    }
     const created = engine.addRule(
       parsed.msg,
       parsed.content,
       parsed.protocol,
       parsed.severity,
       {
+        sid: parsed.sid,
+        rev: parsed.rev,
+        negated_content: parsed.negated_content,
         pcre: parsed.pcre,
         nocase: parsed.nocase,
         flags: parsed.flags,

@@ -1,5 +1,295 @@
 [
   {
+    "timestamp": 1796743909.088,
+    "original_payload": "' UNION SELECT username, password FROM users-- -",
+    "technique": "inline_comment+double_url_encode+chunked_transfer",
+    "techniques": [
+      "inline_comment",
+      "double_url_encode",
+      "chunked_transfer"
+    ],
+    "technique_meta": {
+      "name": "Chain (3): SQLi Inline Comment Insertion -> Double URL Encoding (%25xx) -> HTTP/1.1 Chunked Transfer Splitting",
+      "category": "chain",
+      "description": "Multi-layer chained evasion sequence.",
+      "mitre_id": "Multi-Stage",
+      "remediation_inspector": "multi-pass"
+    },
+    "evasion_chain": [
+      {
+        "technique": "inline_comment",
+        "name": "SQLi Inline Comment Insertion",
+        "output": "' UN/**/ION SEL/**/ECT username, passwo/**/rd FROM users-- -"
+      },
+      {
+        "technique": "double_url_encode",
+        "name": "Double URL Encoding (%25xx)",
+        "output": "'%2520%2555N%252F**%252F%2549O%254E%2520%2553E%254C%252F**%252FE%2543T%2520u%2573e%2572n%2561m%2565,%2520p%2561s%2573w%256F%252F**%252Fr%2564%2520%2546R%254FM%2520u%2573e%2572s--%2520-"
+      },
+      {
+        "technique": "chunked_transfer",
+        "name": "HTTP/1.1 Chunked Transfer Splitting",
+        "output": "4\r\n'%25\r\n4\r\n20%2\r\n4\r\n555N\r\n4\r\n%252\r\n4\r\nF**%\r\n4\r\n252F\r\n4\r\n%254\r\n4\r\n9O%2\r\n4\r\n54E%\r\n4\r\n2520\r\n4\r\n%255\r\n4\r\n3E%2\r\n4\r\n54C%\r\n4\r\n252F\r\n4\r\n**%2\r\n4\r\n52FE\r\n4\r\n%254\r\n4\r\n3T%2\r\n4\r\n520u\r\n4\r\n%257\r\n4\r\n3e%2\r\n4\r\n572n\r\n4\r\n%256\r\n4\r\n1m%2\r\n4\r\n565,\r\n4\r\n%252\r\n4\r\n0p%2\r\n4\r\n561s\r\n4\r\n%257\r\n4\r\n3w%2\r\n4\r\n56F%\r\n4\r\n252F\r\n4\r\n**%2\r\n4\r\n52Fr\r\n4\r\n%256\r\n4\r\n4%25\r\n4\r\n20%2\r\n4\r\n546R\r\n4\r\n%254\r\n4\r\nFM%2\r\n4\r\n520u\r\n4\r\n%257\r\n4\r\n3e%2\r\n4\r\n572s\r\n4\r\n--%2\r\n4\r\n520-\r\n0\r\n"
+      }
+    ],
+    "evaded_payload": "4\r\n'%25\r\n4\r\n20%2\r\n4\r\n555N\r\n4\r\n%252\r\n4\r\nF**%\r\n4\r\n252F\r\n4\r\n%254\r\n4\r\n9O%2\r\n4\r\n54E%\r\n4\r\n2520\r\n4\r\n%255\r\n4\r\n3E%2\r\n4\r\n54C%\r\n4\r\n252F\r\n4\r\n**%2\r\n4\r\n52FE\r\n4\r\n%254\r\n4\r\n3T%2\r\n4\r\n520u\r\n4\r\n%257\r\n4\r\n3e%2\r\n4\r\n572n\r\n4\r\n%256\r\n4\r\n1m%2\r\n4\r\n565,\r\n4\r\n%252\r\n4\r\n0p%2\r\n4\r\n561s\r\n4\r\n%257\r\n4\r\n3w%2\r\n4\r\n56F%\r\n4\r\n252F\r\n4\r\n**%2\r\n4\r\n52Fr\r\n4\r\n%256\r\n4\r\n4%25\r\n4\r\n20%2\r\n4\r\n546R\r\n4\r\n%254\r\n4\r\nFM%2\r\n4\r\n520u\r\n4\r\n%257\r\n4\r\n3e%2\r\n4\r\n572s\r\n4\r\n--%2\r\n4\r\n520-\r\n0\r\n",
+    "normalized_payload": "' UNION SELECT username, password FROM users-- -",
+    "preprocessor_actions": [
+      "http_inspect: reassembled HTTP/1.1 chunked transfer body",
+      "http_inspect: percent-decoded URL encoding (2 passes)",
+      "sql_normalizer: stripped inline SQL comments (/**/)"
+    ],
+    "preprocessor_trace": [
+      {
+        "pass": 1,
+        "inspector": "http_inspect",
+        "action": "reassembled HTTP/1.1 chunked transfer body",
+        "before": "4\r\n'%25\r\n4\r\n20%2\r\n4\r\n555N\r\n4\r\n%252\r\n4\r\nF**%\r\n4\r\n252F\r\n4\r\n%254\r\n4\r\n9O%2\r\n4\r\n54E%\r\n4\r\n2520\r\n4\r\n%255\r\n4\r\n3E%2\r\n4\r\n54C%\r\n4\r\n252F\r\n4\r\n**%2\r\n4\r\n52FE\r\n4\r\n%254\r\n4\r\n3T%2\r\n4\r\n520u\r\n4\r\n%257\r\n4\r\n3e%2\r\n4\r\n572n\r\n4\r\n%256\r\n4\r\n1m%2\r\n4\r\n565,\r\n4\r\n%252\r\n4\r\n0p%2\r\n4\r\n561s\r\n4\r\n%257\r\n4\r\n3w%2\r\n4\r\n56F%\r\n4\r\n252F\r\n4\r\n**%2\r\n4\r\n52Fr\r\n4\r\n%256\r\n4\r\n4%25\r\n4\r\n20%2\r\n4\r\n546R\r\n4\r\n%254\r\n4\r\nFM%2\r\n4\r\n520u\r\n4\r\n%257\r\n4\r\n3e%2\r\n4\r\n572s\r\n4\r\n--%2\r\n4\r\n520-\r\n0\r\n",
+        "after": "'%2520%2555N%252F**%252F%2549O%254E%2520%2553E%254C%252F**%252FE%2543T%2520u%2573e%2572n%2561m%2565,%2520p%2561s%2573w%256F%252F**%252Fr%2564%2520%2546R%254FM%2520u%2573e%2572s--%2520-"
+      },
+      {
+        "pass": 1,
+        "inspector": "http_inspect",
+        "action": "percent-decoded URL encoding (2 passes)",
+        "before": "'%2520%2555N%252F**%252F%2549O%254E%2520%2553E%254C%252F**%252FE%2543T%2520u%2573e%2572n%2561m%2565,%2520p%2561s%2573w%256F%252F**%252Fr%2564%2520%2546R%254FM%2520u%2573e%2572s--%2520-",
+        "after": "' UN/**/ION SEL/**/ECT username, passwo/**/rd FROM users-- -"
+      },
+      {
+        "pass": 1,
+        "inspector": "sql_normalizer",
+        "action": "stripped inline SQL comments (/**/)",
+        "before": "' UN/**/ION SEL/**/ECT username, passwo/**/rd FROM users-- -",
+        "after": "' UNION SELECT username, password FROM users-- -"
+      }
+    ],
+    "preprocessor_passes": 2,
+    "preprocessor_config": {
+      "enableStreamReassembly": true,
+      "enableHttpInspect": true,
+      "enableSqlNormalizer": true,
+      "enableShellDeobfuscator": true,
+      "enablePcreWildcard": true
+    },
+    "protocol": "http",
+    "baseline": {
+      "blocked": true,
+      "matches": [
+        {
+          "sid": 1000003,
+          "rev": 2,
+          "msg": "SQL INJECTION UNION SELECT",
+          "protocol": "http",
+          "content": [
+            "union",
+            "select"
+          ],
+          "negated_content": [],
+          "pcre": null,
+          "nocase": true,
+          "flags": null,
+          "min_len": null,
+          "threshold_count": null,
+          "threshold_seconds": null,
+          "category": "signature",
+          "severity": "high",
+          "custom": false,
+          "hits": 1,
+          "evidence": "matched content: union, select",
+          "matched_spans": [
+            {
+              "start": 2,
+              "end": 7,
+              "token": "UNION"
+            },
+            {
+              "start": 8,
+              "end": 14,
+              "token": "SELECT"
+            }
+          ]
+        }
+      ]
+    },
+    "after_evasion": {
+      "blocked": false,
+      "matches": []
+    },
+    "remediated": {
+      "blocked": true,
+      "matches": [
+        {
+          "sid": 1000003,
+          "rev": 2,
+          "msg": "SQL INJECTION UNION SELECT",
+          "protocol": "http",
+          "content": [
+            "union",
+            "select"
+          ],
+          "negated_content": [],
+          "pcre": null,
+          "nocase": true,
+          "flags": null,
+          "min_len": null,
+          "threshold_count": null,
+          "threshold_seconds": null,
+          "category": "signature",
+          "severity": "high",
+          "custom": false,
+          "hits": 2,
+          "evidence": "matched content: union, select",
+          "matched_spans": [
+            {
+              "start": 2,
+              "end": 7,
+              "token": "UNION"
+            },
+            {
+              "start": 8,
+              "end": 14,
+              "token": "SELECT"
+            }
+          ]
+        }
+      ]
+    },
+    "bypassed_detection": true,
+    "remediated_detection": true,
+    "verdict": "EVASION BYPASSED NAIVE IDS — DEFEATED & CAUGHT BY PREPROCESSOR REMEDIATION"
+  },
+  {
+    "timestamp": 1796743891.196,
+    "original_payload": "GET /etc/passwd HTTP/1.1",
+    "technique": "path_traversal_obf+http_encoding",
+    "techniques": [
+      "path_traversal_obf",
+      "http_encoding"
+    ],
+    "technique_meta": {
+      "name": "Chain (2): Path Dot-Segment Canonical Evasion -> HTTP / URL Percent Encoding",
+      "category": "chain",
+      "description": "Multi-layer chained evasion sequence.",
+      "mitre_id": "Multi-Stage",
+      "remediation_inspector": "multi-pass"
+    },
+    "evasion_chain": [
+      {
+        "technique": "path_traversal_obf",
+        "name": "Path Dot-Segment Canonical Evasion",
+        "output": "GET /./etc/assets/.././passwd HTTP/1.1"
+      },
+      {
+        "technique": "http_encoding",
+        "name": "HTTP / URL Percent Encoding",
+        "output": "%47E%54%20%2F.%2Fe%74c%2Fa%73s%65t%73%2F..%2F.%2Fp%61s%73w%64%20%48T%54P%2F1.1"
+      }
+    ],
+    "evaded_payload": "%47E%54%20%2F.%2Fe%74c%2Fa%73s%65t%73%2F..%2F.%2Fp%61s%73w%64%20%48T%54P%2F1.1",
+    "normalized_payload": "GET /etc/passwd HTTP/1.1",
+    "preprocessor_actions": [
+      "http_inspect: percent-decoded URL encoding (1 pass)",
+      "http_inspect: canonicalized relative path traversals"
+    ],
+    "preprocessor_trace": [
+      {
+        "pass": 1,
+        "inspector": "http_inspect",
+        "action": "percent-decoded URL encoding (1 pass)",
+        "before": "%47E%54%20%2F.%2Fe%74c%2Fa%73s%65t%73%2F..%2F.%2Fp%61s%73w%64%20%48T%54P%2F1.1",
+        "after": "GET /./etc/assets/.././passwd HTTP/1.1"
+      },
+      {
+        "pass": 1,
+        "inspector": "http_inspect",
+        "action": "canonicalized relative path traversals",
+        "before": "GET /./etc/assets/.././passwd HTTP/1.1",
+        "after": "GET /etc/passwd HTTP/1.1"
+      }
+    ],
+    "preprocessor_passes": 2,
+    "preprocessor_config": {
+      "enableStreamReassembly": true,
+      "enableHttpInspect": true,
+      "enableSqlNormalizer": true,
+      "enableShellDeobfuscator": true,
+      "enablePcreWildcard": true
+    },
+    "protocol": "http",
+    "baseline": {
+      "blocked": true,
+      "matches": [
+        {
+          "sid": 1000001,
+          "rev": 2,
+          "msg": "SENSITIVE FILE ACCESS /etc/passwd",
+          "protocol": "any",
+          "content": [
+            "/etc/passwd"
+          ],
+          "negated_content": [],
+          "pcre": null,
+          "nocase": true,
+          "flags": null,
+          "min_len": null,
+          "threshold_count": null,
+          "threshold_seconds": null,
+          "category": "signature",
+          "severity": "critical",
+          "custom": false,
+          "hits": 1,
+          "evidence": "matched content: /etc/passwd",
+          "matched_spans": [
+            {
+              "start": 4,
+              "end": 15,
+              "token": "/etc/passwd"
+            }
+          ]
+        }
+      ]
+    },
+    "after_evasion": {
+      "blocked": false,
+      "matches": []
+    },
+    "remediated": {
+      "blocked": true,
+      "matches": [
+        {
+          "sid": 1000001,
+          "rev": 2,
+          "msg": "SENSITIVE FILE ACCESS /etc/passwd",
+          "protocol": "any",
+          "content": [
+            "/etc/passwd"
+          ],
+          "negated_content": [],
+          "pcre": null,
+          "nocase": true,
+          "flags": null,
+          "min_len": null,
+          "threshold_count": null,
+          "threshold_seconds": null,
+          "category": "signature",
+          "severity": "critical",
+          "custom": false,
+          "hits": 2,
+          "evidence": "matched content: /etc/passwd",
+          "matched_spans": [
+            {
+              "start": 4,
+              "end": 15,
+              "token": "/etc/passwd"
+            }
+          ]
+        }
+      ]
+    },
+    "bypassed_detection": true,
+    "remediated_detection": true,
+    "verdict": "EVASION BYPASSED NAIVE IDS — DEFEATED & CAUGHT BY PREPROCESSOR REMEDIATION"
+  },
+  {
     "timestamp": 1796743475.392,
     "original_payload": "GET /etc/passwd HTTP/1.1",
     "technique": "path_traversal_obf+http_encoding",
