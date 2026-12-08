@@ -1,4 +1,11 @@
-# Python bytecode & caches
+# Node.js / TypeScript
+node_modules/
+dist/
+*.tsbuildinfo
+npm-debug.log*
+.npm/
+
+# Python bytecode & caches (legacy)
 __pycache__/
 *.py[cod]
 *$py.class
@@ -10,9 +17,10 @@ __pycache__/
 venv/
 env/
 
-# Environment & secrets
+# Environment & secrets (keep .env.example)
 .env
 .env.*
+!.env.example
 
 # Snort / runtime logs (keep logs/test_history.json deliverable)
 *.log

@@ -2,40 +2,44 @@
 
 This lab implements a dual-mode Detection Engineering testbed for **CEH Module 12 (Evading IDS, Firewalls, and Honeypots)**:
 
-1. **Software Simulation Engine (`engine/`)**: Zero-dependency Python 3 engine + REST API + 3-column web console (`frontend/index.html`) for rapid rule authoring, evasion testing, and preprocessor validation.
-2. **Live Network Topology (`docker-compose.yml`, `snort_rules/`, `scripts/`)**: Containerized / VM-based inline Snort 3 / Suricata sensor inspecting traffic between an attacker (Kali Linux) and a victim web server.
+1. **Detection Engineering Workbench (`server.ts`, `src/`, `frontend/index.html`)**: Node.js 22 + TypeScript Express server and 5-view web console for chained multi-layer evasion testing, toggleable Snort 3 inspector analysis, 98-cell coverage matrices, benign false-positive verification, stream/SYN simulators, and PCRE/Snort rule authoring.
+2. **Live Network Topology (`docker-compose.yml`, `snort_rules/`)**: Optional containerized or VM-based inline Snort 3 / Suricata sensor inspecting traffic between an attacker host (Kali Linux) and a victim web server.
 
 ---
 
-## 1. 3-Stage Detection Pipeline
+## 1. Multi-Pass 3-Stage Detection Pipeline
 
 ```mermaid
 flowchart LR
     Payload[Raw Attack Payload] --> Baseline[Stage 1: Naive Signature Engine]
-    Payload --> Mutator[Evasion Mutator]
-    Mutator -->|Obfuscated / Fragmented Wire Traffic| Naive[Stage 2: Naive Signature Engine]
-    Mutator -->|Obfuscated / Fragmented Wire Traffic| Preproc[Preprocessor Pipeline]
+    Payload --> Chain[Multi-Layer Evasion Chain<br/>1 to 5 Stacked Techniques]
+    Chain -->|Obfuscated / Fragmented Wire Traffic| Naive[Stage 2: Naive Signature Engine]
+    Chain -->|Obfuscated / Fragmented Wire Traffic| Preproc[Fixed-Point Preprocessor Loop<br/>Up to 4 Passes]
     Preproc --> Tuned[Stage 3: Tuned Engine + PCRE]
 ```
 
-### Preprocessor Execution Order (`engine/preprocessors.py`)
+### Fixed-Point Preprocessor Execution Order (`src/preprocessors.ts`)
 
-Preprocessors run **before** signature evaluation so syntactic obfuscation is stripped into a canonical buffer:
+Preprocessors run in a bounded fixed-point loop (up to 4 passes, recording every stage delta) **before** signature evaluation so chained/nested evasions peel cleanly into a canonical buffer:
 
 1. **`stream_reassembly` (`stream_ip` / `stream_tcp`)**: Reassembles fragmented IP packets and segmented TCP streams (`[FRAGMENT BOUNDARY]`) into a contiguous payload.
 2. **`shell_deobfuscator`**:
    - Decodes `echo <b64> | base64 -d | sh` pipes to recover the underlying command.
-   - Strips empty shell variable concatenations (`$u`, `$@`, `${...}`) and inline quote-splitting (`'c''a''t'`) without consuming adjacent payload characters.
+   - Strips empty/identifier shell variable concatenations (`$u`, `$@`, `${var}`) and inline quote-splitting (`'c''a''t'`) without corrupting template/JNDI payloads (`${jndi:...}`).
+   - Decodes `\xNN` byte escapes and `0xHEX` literals.
 3. **`http_inspect`**:
-   - Multi-pass recursive URL percent-decoding (handles single `%2F` and double `%252F` encoding up to 3 passes).
-   - Unicode homoglyph canonicalization to ASCII (e.g., Cyrillic `а`, `е`, `о`, `і`, `р`).
-   - Control-character and whitespace normalization (`\r`, `\n`, `\t`, `\x0c` -> space).
-   - Relative path canonicalization (`/././etc/passwd` -> `/etc/passwd`).
+   - Reassembles HTTP/1.1 `Transfer-Encoding: chunked` request bodies.
+   - Multi-pass recursive URL percent-decoding (handles single `%2F`, double `%252F`, and triple encoding up to 4 passes).
+   - Strips null-byte terminator injections (`%00` / `\x00`).
+   - Normalizes Unicode homoglyphs (Cyrillic/Greek lookalikes) to canonical ASCII.
+   - Normalizes control characters and alternate whitespace (`\r`, `\n`, `\t`, `\x0c`, `\x0b` -> space).
+   - Canonicalizes relative path traversals (`/./`, `/seg/../`, `\\`, duplicate slashes) while preserving URI schemes (`http://`, `https://`, `ldap://`).
 4. **`sql_normalizer`**:
    - Strips inline SQL comments (`UN/**/ION` -> `UNION`).
    - Normalizes scientific-notation tautologies (`1e0=1e0` -> `1=1`).
-5. **Tuned Rule Engine (`pcre`-style wildcard matching)**:
-   - Evaluates normalized buffers and applies single/multi-character glob matching (`?`, `*`) to catch shell wildcard evasions (`/etc/?asswd`, `UN?ON`).
+   - Decodes SQL `0xHEX` string literals.
+5. **Tuned Rule Engine (`src/signatureEngine.ts`)**:
+   - Evaluates normalized buffers with literal `content`, `pcre` regex, `dsize` anomaly, `detection_filter` rate thresholds, and wildcard/glob matching (`?`, `*`).
 
 ---
 
@@ -43,7 +47,7 @@ Preprocessors run **before** signature evaluation so syntactic obfuscation is st
 
 ```mermaid
 flowchart LR
-    Attacker["Kali Linux / Test Runner<br/>scripts/evasion_test_matrix.py"] -->|Raw & Evasive Traffic| Sensor["Snort 3 / Suricata Sensor<br/>snort_rules/snort.lua + tuned.rules"]
+    Attacker["Kali Linux / Standard Tools<br/>nmap, ping, curl, fragroute"] -->|Raw & Evasive Traffic| Sensor["Snort 3 / Suricata Sensor<br/>snort_rules/snort.lua + tuned.rules"]
     Sensor -->|Normalized & Inspected| Target["Victim Web Server<br/>httpd:alpine / DVWA"]
     Sensor -->|Alerts| Logs["fast.log / alert_json"]
 ```
@@ -54,16 +58,21 @@ flowchart LR
 
 ---
 
-## 3. REST API (`engine/server.py`)
+## 3. REST API (`server.ts`)
 
 | Method | Endpoint | Purpose |
 | :--- | :--- | :--- |
-| `GET` | `/` | Serves the 3-column web console (`frontend/index.html`) |
+| `GET` | `/` | Serves the 5-view Detection Engineering Workbench (`frontend/index.html`) |
 | `GET` | `/api/rules` | Lists active built-in and custom rules with hit counts |
-| `GET` | `/api/rules/export` | Exports active rules in Snort/Suricata syntax |
-| `GET` | `/api/techniques` | Lists all cataloged evasion techniques |
-| `GET` | `/api/presets` | Lists built-in attack payload presets |
-| `GET` | `/api/log?limit=50` | Returns recent test history from `logs/test_history.json` |
-| `POST` | `/api/test` | Executes 3-stage evaluation (Baseline -> Naive -> Tuned) |
-| `POST` | `/api/rules/add` | Adds a custom signature rule |
+| `GET` | `/api/rules/export` | Exports active rules in Snort 3 syntax and default `snort.lua` |
+| `POST` | `/api/rules/export-bundle` | Exports `tuned.rules` + `snort.lua` synced with active inspector toggles |
+| `POST` | `/api/rules/add` | Adds a custom content / PCRE / anomaly signature rule |
+| `POST` | `/api/rules/import` | Parses and imports raw Snort / Suricata `alert` rule lines |
 | `POST` | `/api/rules/delete` | Deletes a custom rule by `sid` |
+| `GET` | `/api/techniques` | Lists all 14 evasion techniques (+ baseline) with MITRE ATT&CK IDs |
+| `GET` | `/api/presets` | Lists built-in attack presets and the 5-sample benign precision corpus |
+| `GET` | `/api/log?limit=60` | Returns recent test history from `logs/test_history.json` |
+| `POST` | `/api/test` | Executes 3-stage evaluation for single or chained evasions + pipeline trace |
+| `POST` | `/api/matrix` | Runs full 98-cell coverage matrix + benign false-positive precision check |
+| `POST` | `/api/simulate/fragments` | Simulates IP/TCP packet fragmentation and `stream_ip` reassembly |
+| `POST` | `/api/simulate/syn-scan` | Simulates SYN scan rate profiles vs. `detection_filter` thresholds |

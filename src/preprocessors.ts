@@ -97,13 +97,14 @@ function decodeChunkedBody(input: string): string | null {
 
 function canonicalizePathSegments(input: string): string {
   // Normalize Windows backslashes in URI-like paths and resolve /./ and /seg/../
+  // Preserve URI scheme double-slashes such as http:// or ldap://
   let out = input.replace(/\\(?=[A-Za-z0-9_.-])/g, "/");
   out = out.replace(/\/\.(?:\/)+/g, "/");
   let prev = "";
   while (out !== prev) {
     prev = out;
     out = out.replace(/\/[^/\s]+\/\.\.\//g, "/");
-    out = out.replace(/\/{2,}/g, "/");
+    out = out.replace(/(?<!:)\/{2,}/g, "/");
   }
   return out;
 }
@@ -338,7 +339,7 @@ export class PreprocessorPipeline {
           current.includes("/./") ||
           current.includes("/../") ||
           current.includes("\\") ||
-          current.includes("//")
+          /(?<!:)\/\//.test(current)
         ) {
           const before = current;
           const cleanedPath = canonicalizePathSegments(current);

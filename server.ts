@@ -31,6 +31,7 @@ const __dirname = path.dirname(__filename);
 const FRONTEND_DIR = path.join(__dirname, "frontend");
 const PORT = Number(process.env.PORT) || 3000;
 
+export function createApp() {
 const app = express();
 
 app.use(express.json({ limit: "1mb" }));
@@ -318,8 +319,18 @@ app.post("/api/rules/delete", (req: Request, res: Response) => {
   }
 });
 
-app.listen(PORT, "0.0.0.0", () => {
-  console.log(
-    `IDS/IPS Evasion & Snort Signature Detection Lab running at http://0.0.0.0:${PORT}/`
-  );
-});
+  return app;
+}
+
+const isMain =
+  process.argv[1] !== undefined &&
+  path.resolve(process.argv[1]) === path.resolve(__filename);
+
+if (isMain) {
+  const app = createApp();
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(
+      `IDS/IPS Evasion & Snort Signature Detection Lab running at http://0.0.0.0:${PORT}/`
+    );
+  });
+}

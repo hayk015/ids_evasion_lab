@@ -11,5 +11,5 @@
     "isolatedModules": true,
     "erasableSyntaxOnly": true
   },
-  "include": ["server.ts", "src/**/*.ts"]
+  "include": ["server.ts", "src/**/*.ts", "tests/**/*.ts"]
 }
