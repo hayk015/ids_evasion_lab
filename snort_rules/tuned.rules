@@ -1,0 +1,32 @@
+# =========================================================================
+# TUNED & REMEDIATED RULES (Hardened with Preprocessors & Inspectors)
+# =========================================================================
+
+# 1. Resilient High-Rate TCP SYN Scan (Rate Filtering)
+alert tcp any any -> any any (msg:"[TUNED] High-Rate TCP SYN Scan Detected"; \
+    flags:S,12; \
+    detection_filter:track by_src, count 20, seconds 5; \
+    classtype:attempted-recon; \
+    sid:1000011; rev:2;)
+
+# 2. Resilient ICMP Tunneling / Exfiltration Inspection
+# Requires: stream_ip defragmentation
+alert icmp any any -> any any (msg:"[TUNED] Suspicious Tunneled or Non-Standard ICMP Payload"; \
+    dsize:>64; \
+    content:"|00 00 00 00|", offset 0, depth 4, not; \
+    classtype:bad-unknown; \
+    sid:1000012; rev:2;)
+
+# 3. Resilient LFI /etc/passwd Detection on Normalized HTTP URI
+# Requires: http_inspect preprocessor (normalizes %2f, double encoding, /././)
+alert http any any -> any any (msg:"[TUNED] LFI /etc/passwd via Normalized URI Buffer"; \
+    http_uri:path; content:"/etc/passwd"; \
+    classtype:web-application-attack; \
+    sid:1000013; rev:3;)
+
+# 4. Resilient Command Injection Detection across Reassembled Body/Stream
+# Requires: stream_tcp + http_inspect (handles chunked encoding and casing)
+alert http any any -> any any (msg:"[TUNED] Command Injection (cmd.exe) in Normalized Body"; \
+    http_client_body; content:"cmd.exe"; nocase; \
+    classtype:web-application-attack; \
+    sid:1000014; rev:3;)

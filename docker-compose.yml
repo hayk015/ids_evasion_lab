@@ -1,0 +1,34 @@
+version: '3.8'
+
+services:
+  # 1. Protected Target Server (Apache / Web Server)
+  victim-server:
+    image: httpd:alpine
+    container_name: victim_target
+    networks:
+      snort_net:
+        ipv4_address: 172.28.0.20
+    volumes:
+      - ./docs:/usr/local/apache2/htdocs
+    ports:
+      - "8080:80"
+
+  # 2. Snort 3 Inspection Sensor
+  snort3-sensor:
+    image: linton/snort3:latest
+    container_name: snort3_sensor
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    network_mode: "host"
+    volumes:
+      - ./snort_rules:/etc/snort/rules
+      - ./logs:/var/log/snort
+    command: ["snort", "-c", "/etc/snort/rules/snort.lua", "-R", "/etc/snort/rules/tuned.rules", "-i", "eth0", "-A", "alert_fast", "-s", "65535"]
+
+networks:
+  snort_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24

@@ -1,0 +1,4 @@
+# Core engine + web console: no dependencies (Python 3.8+ stdlib only).
+#
+# Only needed for the real-packet attack/evasion scripts in scripts/:
+scapy>=2.5.0
